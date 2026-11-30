@@ -114,8 +114,12 @@ namespace AgentDockStandalone {
                         string strFile = EventsFile(strStates, strSession);
                         if (strFile == null) continue;
                         blnFound = true;
+                        HashSet<string> setAsk = new HashSet<string>();   // tool call ids of its questions
                         foreach (string strLine in cAgentHistory.ReadTailLines(strFile)) {
                             if (ablnStopAtClear && IsClearLine(strLine)) { lst.Clear(); continue; }
+                            // A question it asked you, and your answer (Story 6873).
+                            cHistoryEntry ask = AskEntry(js, strLine, setAsk, ablnAnswersOnly);
+                            if (ask != null) { lst.Add(ask); continue; }
                             if (strLine.IndexOf(".message", StringComparison.Ordinal) < 0) continue;
                             Dictionary<string, object> row;
                             try { row = js.DeserializeObject(strLine) as Dictionary<string, object>; } catch (Exception) { continue; }
@@ -210,6 +214,8 @@ namespace AgentDockStandalone {
                     string strType = TypeOf(lstLines[i]);
                     if (strType == null) continue;
                     if (!blnSawTurnEnd) {
+                        // A question to you that has no answer yet (Story 6873): waiting on you.
+                        if (IsAskStart(strType, lstLines[i])) return cAgentHistory.CNST_ASKING;
                         if (strType == "session.task_complete" || strType == "session.shutdown" || strType == "abort"
                             || strType.EndsWith(".abort") || strType == "session.error") return 0;
                         if (strType == "assistant.turn_end") { blnSawTurnEnd = true; continue; }
@@ -229,6 +235,132 @@ namespace AgentDockStandalone {
             } catch (Exception) {
                 return -1;
             }
+        }
+
+        // Questions Copilot asks you (Story 6873, Tony: "copilot needed infomration and asked me a
+        // question. However, the question was only in the terminal, so it appeared to be thinking
+        // indefitely"). Copilot asks with a tool, ask_user, so its record has a
+        // tool.execution_start naming that tool, with the question and any choices in its
+        // arguments, and later a tool.execution_complete with the same toolCallId holding your
+        // answer in its result. That shape is read from third-party descriptions, not yet seen in
+        // a real record, so the names are matched loosely: a tool whose name says it asks the
+        // user, or an event whose type names user input or an elicitation being requested and
+        // then completed. Arguments may be an object or a JSON string.
+        private static readonly Regex RX_TOOL_NAME = new Regex(@"""toolName""\s*:\s*""([^""]+)""");
+        private static readonly Regex RX_CALL_ID   = new Regex(@"""toolCallId""\s*:\s*""([^""]+)""");
+
+        private static bool IsAskTool(string astrName) {
+            if (String.IsNullOrEmpty(astrName)) return false;
+            string s = astrName.ToLowerInvariant().Replace("-", "_");
+            return s.Contains("ask_user") || s.Contains("askuser") || s == "ask" || s.Contains("user_input")
+                || s.Contains("elicit") || s.Contains("ask_question") || s.Contains("askquestion");
+        }
+
+        // An event of the user-input kind: "request" (a question) or "answer", else null.
+        private static string InputEventKind(string astrType) {
+            if (astrType == null) return null;
+            string s = astrType.ToLowerInvariant();
+            if (!(s.Contains("user_input") || s.Contains("userinput") || s.Contains("elicitation"))) return null;
+            if (s.Contains("request") || s.Contains("start") || s.Contains("ask")) return "request";
+            if (s.Contains("complet") || s.Contains("respon") || s.Contains("result") || s.Contains("answer")) return "answer";
+            return null;
+        }
+
+        private static bool IsAskStart(string astrType, string astrLine) {
+            if (astrType == "tool.execution_start") {
+                Match m = RX_TOOL_NAME.Match(astrLine);
+                return m.Success && IsAskTool(m.Groups[1].Value);
+            }
+            return InputEventKind(astrType) == "request";
+        }
+
+        // The conversation entry for a question or answer line, or null when the line is neither.
+        private static cHistoryEntry AskEntry(JavaScriptSerializer ajs, string astrLine, HashSet<string> asetAsk, bool ablnAnswersOnly) {
+            string strType = TypeOf(astrLine);
+            if (strType == null) return null;
+            bool blnStart = strType == "tool.execution_start", blnDone = strType == "tool.execution_complete";
+            string strKind = InputEventKind(strType);
+            if (!blnStart && !blnDone && strKind == null) return null;
+            if (blnStart) {
+                Match m = RX_TOOL_NAME.Match(astrLine);
+                if (!m.Success || !IsAskTool(m.Groups[1].Value)) return null;
+            }
+            if (blnDone) {
+                Match m = RX_CALL_ID.Match(astrLine);
+                if (!m.Success || !asetAsk.Contains(m.Groups[1].Value)) return null;
+            }
+            Dictionary<string, object> row;
+            try { row = ajs.DeserializeObject(astrLine) as Dictionary<string, object>; } catch (Exception) { return null; }
+            Dictionary<string, object> data = row != null && row.ContainsKey("data") ? row["data"] as Dictionary<string, object> : null;
+            if (data == null) return null;
+            if (blnStart || strKind == "request") {
+                string strId = data.ContainsKey("toolCallId") ? data["toolCallId"] as string : null;
+                if (strId != null) asetAsk.Add(strId);
+                Dictionary<string, object> args = ArgsOf(ajs, data);
+                return new cHistoryEntry(QuestionOf(args ?? data), true);
+            }
+            if (ablnAnswersOnly) return null;
+            object oResult = data.ContainsKey("result") ? data["result"] : (data.ContainsKey("response") ? data["response"] : null);
+            string strAnswer = TextOf(oResult);
+            if (String.IsNullOrEmpty(strAnswer)) strAnswer = TextOf(data.ContainsKey("answer") ? data["answer"] : null);
+            return new cHistoryEntry(String.IsNullOrEmpty(strAnswer) ? "Answered in the terminal." : "My answer: " + strAnswer.Trim(), false);
+        }
+
+        private static Dictionary<string, object> ArgsOf(JavaScriptSerializer ajs, Dictionary<string, object> adata) {
+            foreach (string strKey in new string[] { "arguments", "args", "input", "params", "parameters" }) {
+                if (!adata.ContainsKey(strKey)) continue;
+                Dictionary<string, object> d = adata[strKey] as Dictionary<string, object>;
+                if (d != null) return d;
+                string s = adata[strKey] as string;
+                if (s != null) { try { d = ajs.DeserializeObject(s) as Dictionary<string, object>; } catch (Exception) { d = null; } }
+                if (d != null) return d;
+            }
+            return null;
+        }
+
+        private static string QuestionOf(Dictionary<string, object> aargs) {
+            string strQuestion = null;
+            foreach (string strKey in new string[] { "question", "prompt", "message", "text", "title" }) {
+                strQuestion = aargs.ContainsKey(strKey) ? aargs[strKey] as string : null;
+                if (!String.IsNullOrEmpty(strQuestion)) break;
+            }
+            List<string> lstChoices = new List<string>();
+            foreach (string strKey in new string[] { "choices", "options" }) {
+                object[] a = aargs.ContainsKey(strKey) ? aargs[strKey] as object[] : null;
+                if (a == null) continue;
+                foreach (object o in a) {
+                    string s = TextOf(o);
+                    if (!String.IsNullOrEmpty(s)) lstChoices.Add(s);
+                }
+                break;
+            }
+            if (String.IsNullOrEmpty(strQuestion)) strQuestion = "(The question is in the terminal.)";
+            return cAgentHistory.QuestionText(strQuestion, lstChoices);
+        }
+
+        // Text out of a string, or an object's label / content / text / value, or an array of those.
+        private static string TextOf(object ao) {
+            if (ao == null) return null;
+            string s = ao as string;
+            if (s != null) return s;
+            Dictionary<string, object> d = ao as Dictionary<string, object>;
+            if (d != null) {
+                foreach (string strKey in new string[] { "label", "content", "text", "value", "answer", "title", "name" }) {
+                    string t = d.ContainsKey(strKey) ? TextOf(d[strKey]) : null;
+                    if (!String.IsNullOrEmpty(t)) {
+                        string strDesc = strKey == "label" && d.ContainsKey("description") ? d["description"] as string : null;
+                        return String.IsNullOrEmpty(strDesc) ? t : t + ": " + strDesc;
+                    }
+                }
+                return null;
+            }
+            object[] a = ao as object[];
+            if (a != null) {
+                List<string> lst = new List<string>();
+                foreach (object o in a) { string t = TextOf(o); if (!String.IsNullOrEmpty(t)) lst.Add(t); }
+                return lst.Count == 0 ? null : String.Join("\n", lst.ToArray());
+            }
+            return Convert.ToString(ao);
         }
 
         private static string CopilotDir() {

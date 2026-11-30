@@ -292,6 +292,95 @@ namespace AgentDockStandalone {
 
         private const int CNST_UNDECIDED = -2;
 
+        // The agent has asked you a question and waits for your answer (Story 6873, Tony: "copilot
+        // needed infomration and asked me a question. However, the question was only in the
+        // terminal, so it appeared to be thinking indefitely"). A third state beside working (1)
+        // and idle (0), for Claude Code and Copilot alike.
+        public const int CNST_ASKING = 2;
+
+        // Claude Code asks with its AskUserQuestion tool: a tool_use block whose input holds
+        // questions[], each with question, header and options[] of {label, description}. Your
+        // answer comes back as that tool's result: 'User has answered your questions: "Q"="A".
+        // You can now continue ...'. The question's blocks in a message, or an empty list.
+        private const string CNST_CLAUDE_ASK_TOOL = "AskUserQuestion";
+
+        private static List<Dictionary<string, object>> AskBlocks(Dictionary<string, object> amsg) {
+            List<Dictionary<string, object>> lst = new List<Dictionary<string, object>>();
+            object o;
+            if (!amsg.TryGetValue("content", out o)) return lst;
+            object[] blocks = o as object[];
+            if (blocks == null) return lst;
+            foreach (object ob in blocks) {
+                Dictionary<string, object> b = ob as Dictionary<string, object>;
+                if (b != null && "tool_use".Equals(Str(b, "type")) && CNST_CLAUDE_ASK_TOOL.Equals(Str(b, "name"))) lst.Add(b);
+            }
+            return lst;
+        }
+
+        // A question as it shows in the conversation (Story 6873): a first line saying it is a
+        // question for you, then each question with its numbered choices under it.
+        public static string QuestionText(string astrQuestion, List<string> alstChoices) {
+            StringBuilder sb = new StringBuilder();
+            sb.Append("Question for you:\n").Append((astrQuestion ?? "").Trim());
+            if (alstChoices != null) {
+                for (int i = 0; i < alstChoices.Count; i++) sb.Append("\n  ").Append(i + 1).Append(". ").Append(alstChoices[i]);
+            }
+            return sb.ToString();
+        }
+
+        private static string ClaudeQuestion(Dictionary<string, object> ablock) {
+            Dictionary<string, object> input = ablock.ContainsKey("input") ? ablock["input"] as Dictionary<string, object> : null;
+            object[] qs = input != null && input.ContainsKey("questions") ? input["questions"] as object[] : null;
+            if (qs == null) return "Question for you (see the terminal).";
+            List<string> lstParts = new List<string>();
+            foreach (object oq in qs) {
+                Dictionary<string, object> q = oq as Dictionary<string, object>;
+                if (q == null) continue;
+                List<string> lstChoices = new List<string>();
+                object[] opts = q.ContainsKey("options") ? q["options"] as object[] : null;
+                if (opts != null) {
+                    foreach (object oo in opts) {
+                        Dictionary<string, object> opt = oo as Dictionary<string, object>;
+                        if (opt == null) continue;
+                        string strLabel = Str(opt, "label") ?? "";
+                        string strDesc  = Str(opt, "description");
+                        lstChoices.Add(String.IsNullOrEmpty(strDesc) ? strLabel : strLabel + ": " + strDesc);
+                    }
+                }
+                lstParts.Add(QuestionText(Str(q, "question"), lstChoices));
+            }
+            return lstParts.Count == 0 ? "Question for you (see the terminal)." : String.Join("\n\n", lstParts.ToArray());
+        }
+
+        private static readonly Regex RX_CLAUDE_ANSWER = new Regex("\"((?:[^\"\\\\]|\\\\.)*)\"=\"((?:[^\"\\\\]|\\\\.)*)\"");
+
+        // Your answer, from the tool result's text: each "Q"="A" pair's answer, one per line.
+        // Anything else (you declined, or the tool failed) is shown as it came, first line only.
+        private static string ClaudeAnswer(string astrResult) {
+            string s = astrResult ?? "";
+            List<string> lst = new List<string>();
+            foreach (Match m in RX_CLAUDE_ANSWER.Matches(s)) lst.Add(m.Groups[2].Value.Replace("\\\"", "\""));
+            if (lst.Count > 0) return "My answer: " + String.Join("\n", lst.ToArray());
+            string strFirst = s.Trim().Split('\n')[0].Trim();
+            return strFirst.Length == 0 ? "Answered in the terminal." : "Answered in the terminal: " + strFirst;
+        }
+
+        // The text of a tool_result block's content: a string, or text blocks.
+        private static string ResultText(Dictionary<string, object> ablock) {
+            object o;
+            if (!ablock.TryGetValue("content", out o) || o == null) return "";
+            string s = o as string;
+            if (s != null) return s;
+            object[] parts = o as object[];
+            if (parts == null) return "";
+            List<string> lst = new List<string>();
+            foreach (object op in parts) {
+                Dictionary<string, object> p = op as Dictionary<string, object>;
+                if (p != null && "text".Equals(Str(p, "type")) && Str(p, "text") != null) lst.Add(Str(p, "text"));
+            }
+            return String.Join("\n", lst.ToArray());
+        }
+
         // The state from a transcript's last lines (oldest first), or CNST_UNDECIDED when none
         // of them is a message that decides it.
         private static int StateFromLines(List<string> lstLines) {
@@ -315,6 +404,8 @@ namespace AgentDockStandalone {
                     Dictionary<string, object> msg = row.ContainsKey("message") ? row["message"] as Dictionary<string, object> : null;
                     if (msg == null) continue;
                     if ("assistant".Equals(strType)) {
+                        // A question to you that has no answer yet (Story 6873): waiting on you.
+                        if (AskBlocks(msg).Count > 0) return CNST_ASKING;
                         string strStop = Str(msg, "stop_reason");
                         return "end_turn".Equals(strStop) || "stop_sequence".Equals(strStop) ? 0 : 1;
                     }
@@ -356,6 +447,7 @@ namespace AgentDockStandalone {
                 JavaScriptSerializer js = new JavaScriptSerializer();
                 js.MaxJsonLength = Int32.MaxValue;
                 List<cHistoryEntry> lst = new List<cHistoryEntry>();
+                HashSet<string> setAsk = new HashSet<string>();     // ids of the questions it asked
                 foreach (string strId in lstChain) {
                     string strFile = TranscriptFile(strDir, strId);
                     if (strFile == null) continue;
@@ -372,7 +464,14 @@ namespace AgentDockStandalone {
                             if (strQueued != null) { lst.Add(new cHistoryEntry(strQueued, false)); strLastMsgId = null; }
                             continue;
                         }
-                        if (strLine.IndexOf("\"tool_result\"", StringComparison.Ordinal) >= 0) continue;
+                        if (strLine.IndexOf("\"tool_result\"", StringComparison.Ordinal) >= 0) {
+                            // Your answer to a question it asked (Story 6873). Other tools' output is skipped.
+                            if (!ablnAnswersOnly && setAsk.Count > 0) {
+                                string strAnswer = AnswerIn(js, strLine, setAsk);
+                                if (strAnswer != null) { lst.Add(new cHistoryEntry(strAnswer, false)); strLastMsgId = null; }
+                            }
+                            continue;
+                        }
                         if (strLine.IndexOf("\"message\"", StringComparison.Ordinal) < 0) continue;
                         Dictionary<string, object> row;
                         try { row = js.DeserializeObject(strLine) as Dictionary<string, object>; } catch (Exception) { continue; }
@@ -382,6 +481,16 @@ namespace AgentDockStandalone {
                         Dictionary<string, object> msg = row.ContainsKey("message") ? row["message"] as Dictionary<string, object> : null;
                         if (msg == null) continue;
                         if ("assistant".Equals(strType)) {
+                            // A question it asked you (Story 6873), as its own bubble.
+                            List<Dictionary<string, object>> lstAsk = AskBlocks(msg);
+                            if (lstAsk.Count > 0) {
+                                foreach (Dictionary<string, object> b in lstAsk) {
+                                    string strAskId = Str(b, "id");
+                                    if (strAskId != null) setAsk.Add(strAskId);
+                                    lst.Add(new cHistoryEntry(ClaudeQuestion(b), true));
+                                }
+                                strLastMsgId = null;
+                            }
                             string strText = TextBlocks(msg, false);
                             if (strText == null) continue;
                             string strMsgId = Str(msg, "id");
@@ -410,6 +519,28 @@ namespace AgentDockStandalone {
             } catch (Exception) {
                 return null;
             }
+        }
+
+        // Your answer in a tool-result line, when the result is for one of the questions in
+        // asetAsk, else null.
+        private static string AnswerIn(JavaScriptSerializer ajs, string astrLine, HashSet<string> asetAsk) {
+            bool blnMention = false;
+            foreach (string strId in asetAsk) if (astrLine.IndexOf(strId, StringComparison.Ordinal) >= 0) { blnMention = true; break; }
+            if (!blnMention) return null;
+            Dictionary<string, object> row;
+            try { row = ajs.DeserializeObject(astrLine) as Dictionary<string, object>; } catch (Exception) { return null; }
+            if (row == null || (row.ContainsKey("isSidechain") && true.Equals(row["isSidechain"]))) return null;
+            Dictionary<string, object> msg = row.ContainsKey("message") ? row["message"] as Dictionary<string, object> : null;
+            object[] blocks = msg != null && msg.ContainsKey("content") ? msg["content"] as object[] : null;
+            if (blocks == null) return null;
+            foreach (object ob in blocks) {
+                Dictionary<string, object> b = ob as Dictionary<string, object>;
+                if (b == null || !"tool_result".Equals(Str(b, "type"))) continue;
+                string strFor = Str(b, "tool_use_id");
+                if (strFor == null || !asetAsk.Contains(strFor)) continue;
+                return ClaudeAnswer(ResultText(b));
+            }
+            return null;
         }
 
         // The prompt of a "queued_command" attachment line, or null when the line is not one (or

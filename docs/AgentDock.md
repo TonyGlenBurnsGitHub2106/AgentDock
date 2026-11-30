@@ -193,7 +193,14 @@ to the end).
   to its height when you pick another choice. While it is on, Up steps through your prompts.
 - **The agent's state** shows at the right of the status bar while the compose box is on: the pane
   in Send to and **Thinking...** (amber) while it works on your prompt, or **Idle** (green) when it
-  is waiting for you. It is checked about once a second. In Run conversation an **Agent is
+  is waiting for you, or **Waiting for your answer** (blue) when it has asked you a question. It is
+  checked about once a second.
+- **A question from the agent** (Claude Code's questions with choices, Copilot's ask-the-user
+  questions) shows in Run conversation as a bubble starting "Question for you:", with its choices
+  numbered, and your answer follows as your own bubble starting "My answer:". While the question
+  waits, the conversation view shows the terminal's screen: pick with the arrows and Enter while
+  the box is empty, or type your answer in the box and press Enter. The conversation comes back by
+  itself once the question is answered. In Run conversation an **Agent is
   working...** marker also sits under the last message until the agent has finished its answer.
   It works for Claude Code and GitHub Copilot CLI. Copilot writes down no "finished" mark, so for
   Copilot the dock works it out from what was written last (a turn that ran tools counts as still

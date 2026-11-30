@@ -518,7 +518,8 @@ namespace AgentDockStandalone {
             if (!mblnLive || apane == null || apane.IsDisposed) return;
             mblnCmdScreen  = true;
             mhwndCmdScreen = apane.AbsorbedHwnd;
-            mstrCmdSent    = (astrCommand ?? "").Trim();
+            mstrCmdSent    = (astrCommand ?? "").Trim();       // empty: a question's screen (Story 6873)
+            mblnQuestionScreen = false;
             ShowCmdScreen(apane);
             // The agent takes a moment to draw what the command shows.
             ReadCmdScreenSoon(400);
@@ -527,6 +528,7 @@ namespace AgentDockStandalone {
         private void EndCmdScreen() {
             if (!mblnCmdScreen) return;
             mblnCmdScreen = false;
+            mblnQuestionScreen = false;
             tmrCmdRead.Stop();
             mstrLiveStamp = null;
             if (mlstLiveRaw != null) vwLive.SetEntries(Shown(mlstLiveRaw), true);
@@ -543,6 +545,12 @@ namespace AgentDockStandalone {
             string[] astrLines = null;
             try { astrLines = cConsoleInput.ReadScreen(apane.AbsorbedHwnd); } catch (Exception) { }
             if (astrLines == null) { mblnCmdScreen = false; return; }
+            if (mstrCmdSent.Length == 0) {
+                vwLive.SetScreen(apane.Text + " is asking you a question. To pick an answer, use the arrows and Enter "
+                    + "while the box below is empty (Esc, Tab and Space go to it too). To answer in words, type them in "
+                    + "the box and press Enter. The conversation comes back once it is answered.", astrLines);
+                return;
+            }
             vwLive.SetScreen("You sent " + mstrCmdSent + ". The terminal shows this now. While the box below is empty, "
                 + "the arrows, Enter, Esc, Tab and Space go to it. Typing in the box brings the conversation back.", astrLines);
         }
@@ -969,16 +977,53 @@ namespace AgentDockStandalone {
 
         private void ShowAgentState(fAgentAbsorbedTerminal pane, int intState) {
             string strText = intState < 0 || pane == null ? ""
-                : pane.Text + ": " + (intState == 1 ? "Thinking..." : "Idle");
+                : pane.Text + ": " + StateWords(intState);
             string strKey = intState + "|" + strText;
             // The conversation shows it too, at its bottom (Tony: "when you are 'thinking' I need
             // to know this, meaning you have not fully responded").
             vwLive.SetWorking(intState == 1);
+            QuestionScreen(pane, intState == cAgentHistory.CNST_ASKING);
             if (strKey == mstrLastState) return;
             mstrLastState = strKey;
             if (AgentStateChanged != null) AgentStateChanged(strText, intState);
         }
         private int mintTicks;
+
+        // The words for a state, in the status bar and on a conversation pane's header.
+        public static string StateWords(int aintState) {
+            if (aintState == cAgentHistory.CNST_ASKING) return "Waiting for your answer";
+            return aintState == 1 ? "Thinking..." : "Idle";
+        }
+
+        public static Color StateColor(int aintState) {
+            if (aintState == cAgentHistory.CNST_ASKING) return Color.FromArgb(150, 200, 255);
+            return aintState == 1 ? Color.FromArgb(255, 214, 120) : Color.FromArgb(170, 225, 170);
+        }
+
+        // A question waiting for you (Story 6873). The question is shown as a bubble, but it is
+        // answered in the terminal: a pick from choices with the arrows and Enter, or words typed
+        // in. So while it waits, the conversation view shows the terminal's screen the way it does
+        // after a slash command (same keys: while the box is empty, the arrows, Enter, Esc, Tab
+        // and Space go to the terminal; words typed in the box and sent are the answer). Shown
+        // once per question: typing in the box brings the conversation back and it stays back.
+        // When the question is answered, the conversation returns by itself.
+        private bool   mblnQuestionScreen;              // the screen up is for a question, not a command
+        private IntPtr mhwndQuestionSeen = IntPtr.Zero; // the pane whose question was already shown
+
+        private void QuestionScreen(fAgentAbsorbedTerminal apane, bool ablnAsking) {
+            if (apane == null || apane.IsDisposed) return;
+            if (!ablnAsking) {
+                if (mhwndQuestionSeen == apane.AbsorbedHwnd) mhwndQuestionSeen = IntPtr.Zero;
+                if (mblnQuestionScreen && mblnCmdScreen && mhwndCmdScreen == apane.AbsorbedHwnd) EndCmdScreen();
+                return;
+            }
+            if (!mblnLive || mhwndQuestionSeen == apane.AbsorbedHwnd) return;
+            mhwndQuestionSeen = apane.AbsorbedHwnd;
+            if (mblnCmdScreen || txtPrompt.TextLength > 0) return;
+            StartCmdScreen(apane, null);
+            mblnQuestionScreen = mblnCmdScreen;
+            mactStatus(apane.Text + " is asking you something. Answer it in the conversation view, or type your answer below.");
+        }
 
         private void SampleTabColors() {
             Form frmDock = this.FindForm();
@@ -1729,8 +1774,8 @@ namespace AgentDockStandalone {
             string strTitle = (mintNumber > 0 ? mintNumber + ". " : "") + (mfrmPane.IsDisposed ? "" : mfrmPane.Text);
             if (lblHeader.Text != strTitle) lblHeader.Text = strTitle;
             lblState.Visible   = mintCardState >= 0;
-            lblState.Text      = mintCardState == 1 ? "Thinking..." : "Idle";
-            lblState.BackColor = mintCardState == 1 ? Color.FromArgb(255, 214, 120) : Color.FromArgb(170, 225, 170);
+            lblState.Text      = StateWords(mintCardState);
+            lblState.BackColor = StateColor(mintCardState);
             lblState.ForeColor = Color.Black;
             FitHeader();
         }

@@ -99,7 +99,7 @@ namespace AgentDockStandalone {
             mCompose.AgentStateChanged += delegate(string astrText, int aintState) {
                 mtslAgentState.Visible = aintState >= 0;
                 mtslAgentState.Text    = astrText;
-                mtslAgentState.BackColor = aintState == 1 ? Color.FromArgb(255, 214, 120) : Color.FromArgb(170, 225, 170);
+                mtslAgentState.BackColor = cComposeBox.StateColor(aintState);
                 mtslAgentState.ForeColor = Color.Black;
             };
 
