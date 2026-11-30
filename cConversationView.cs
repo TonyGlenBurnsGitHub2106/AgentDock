@@ -341,6 +341,7 @@ namespace AgentDockStandalone {
             }
             int intDy = this.AutoScrollPosition.Y;
             Rectangle rcClip = e.ClipRectangle;
+            if (rcClip.Contains(this.ClientRectangle)) mlstChoiceHits.Clear();
             foreach (Bubble b in mlstBubbles) {
                 Rectangle rc = b.Box;
                 rc.Offset(0, intDy);
@@ -413,6 +414,8 @@ namespace AgentDockStandalone {
             string strPicked = PickedFor(aEntry);
             // The terminal's cursor counts only on the newest question, while it waits.
             string strCursor = strPicked == null && mstrAsking != null && IsNewestQuestion(aEntry) ? mstrQCursor : null;
+            mblnHitsOn = blnPaint && strPicked == null && mstrAsking != null && IsNewestQuestion(aEntry);
+            if (mblnHitsOn) mlstChoiceHits.Clear();
             Color clrViewBack = mTheme.IsSystem ? SystemColors.Window : mTheme.InputBack;
             Color clrFill, clrText;
             switch (k) {
@@ -635,6 +638,31 @@ namespace AgentDockStandalone {
             return it;
         }
 
+        // Clicking a choice of the waiting question (Story 6886, Tony: "Would be nice if the mouse
+        // would also work"): each choice's place as last painted, and the event the compose box
+        // turns into keys for the terminal.
+        private sealed class ChoiceHit { public Rectangle Box; public cQuestionItem Item; public int Index; }
+        private readonly List<ChoiceHit> mlstChoiceHits = new List<ChoiceHit>();
+        private bool mblnHitsOn;
+        public event Action<cQuestionItem, int> QuestionChoiceClicked;
+
+        public string QuestionCursor { get { return mstrQCursor; } }
+
+        // A pick made by clicking: shown as picked at once.
+        public void NotePick(cQuestionItem ait, string astrLabel) {
+            List<string> lst;
+            if (!mdicLivePicks.TryGetValue(QuestionKey(ait), out lst)) { lst = new List<string>(); mdicLivePicks[QuestionKey(ait)] = lst; }
+            if (!ait.Multi) { lst.Clear(); lst.Add(astrLabel); }
+            else if (lst.Contains(astrLabel)) lst.Remove(astrLabel);
+            else lst.Add(astrLabel);
+            Invalidate();
+        }
+
+        private ChoiceHit ChoiceAt(Point apt) {
+            foreach (ChoiceHit h in mlstChoiceHits) if (h.Box.Contains(apt)) return h;
+            return null;
+        }
+
         // The terminal's lines that carry a check mark, or null.
         public void SetQuestionTicks(string[] aastrLines) {
             mastrTicks = aastrLines;
@@ -662,7 +690,7 @@ namespace AgentDockStandalone {
 
         // The choice whose label the cursor's line holds (the longest such label, so "Yes, add the
         // check" wins over "Yes"), or null.
-        private static cQuestionChoice CursorChoice(cQuestionItem ait, string astrLine) {
+        internal static cQuestionChoice CursorChoice(cQuestionItem ait, string astrLine) {
             if (String.IsNullOrEmpty(astrLine)) return null;
             cQuestionChoice best = null;
             foreach (cQuestionChoice c in ait.Choices) {
@@ -722,6 +750,7 @@ namespace AgentDockStandalone {
                 int intRowH = Math.Max(intMark, intTextH) + 2 * intRowPad;
                 if (blnPaint) {
                     Rectangle rcRow = new Rectangle(aintLeft, y, aintInner, intRowH);
+                    if (mblnHitsOn) mlstChoiceHits.Add(new ChoiceHit { Box = rcRow, Item = ait, Index = i });
                     double dblTint = blnPicked ? (mTheme.IsDark ? 0.40 : 0.28)
                                    : blnCursor ? (mTheme.IsDark ? 0.30 : 0.20) : (mTheme.IsDark ? 0.17 : 0.09);
                     if (blnCursor) {
@@ -802,6 +831,7 @@ namespace AgentDockStandalone {
                     int x = arc.X + (arc.Width - intRowW) / 2;
                     for (int i = intAt; i < intEnd; i++) {
                         Rectangle rcChip = new Rectangle(x, y, lstSizes[i].Width, intRowH);
+                        if (mblnHitsOn) mlstChoiceHits.Add(new ChoiceHit { Box = rcChip, Item = ait, Index = i });
                         bool blnSolid = astrPicked == null || IsPicked(ait.Choices[i], astrPicked);
                         Color clrChip = blnSolid ? aclrEdge : Blend(aclrFill, aclrEdge, 0.30);
                         using (GraphicsPath p = Rounded(rcChip, intRowH / 2))
@@ -986,6 +1016,7 @@ namespace AgentDockStandalone {
         protected override void OnMouseMove(MouseEventArgs e) {
             base.OnMouseMove(e);
             if (mMenu != null && mMenu.Visible) return;     // keep the bubble the menu is for outlined
+            this.Cursor = ChoiceAt(e.Location) != null ? Cursors.Hand : Cursors.Default;
             Bubble b = HitTest(e.Location);
             if (b == mHover) return;
             mHover = b;
@@ -1004,6 +1035,11 @@ namespace AgentDockStandalone {
 
         protected override void OnMouseUp(MouseEventArgs e) {
             base.OnMouseUp(e);
+            if (e.Button == MouseButtons.Left) {
+                ChoiceHit h = ChoiceAt(e.Location);
+                if (h != null && QuestionChoiceClicked != null) QuestionChoiceClicked(h.Item, h.Index);
+                return;
+            }
             if (e.Button != MouseButtons.Right) return;
             Bubble b = HitTest(e.Location);
             if (b == null) return;

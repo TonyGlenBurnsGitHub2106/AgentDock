@@ -263,6 +263,7 @@ namespace AgentDockStandalone {
             vwLive.Visible = false;
             vwLive.BubbleClicked += new Action<cHistoryEntry>(OpenBubble);
             vwLive.ReplyClicked  += new Action<cHistoryEntry>(ReplyToBubble);
+            vwLive.QuestionChoiceClicked += new Action<cQuestionItem, int>(PickByClick);   // Story 6886
             vwLive.Status        += delegate(string astr) { mactStatus(astr); };
             splPrompt.Dock      = DockStyle.Bottom;
             splPrompt.Height    = 5;
@@ -919,6 +920,13 @@ namespace AgentDockStandalone {
         private const int CNST_MENU_EVERY_TICKS = 3;
         private DateTime mdtSent = DateTime.MinValue;
         private bool mblnMenuSeen;
+        private int  mintMenuSightings;
+
+        private bool QuestionWaitingAtEnd() {
+            List<cHistoryEntry> lst = mlstLiveRaw;
+            if (lst == null || lst.Count == 0) return false;
+            return lst[lst.Count - 1].Questions != null;
+        }
         private IntPtr mhwndMenuPane = IntPtr.Zero;
 
         private void CheckMenu() {
@@ -931,9 +939,15 @@ namespace AgentDockStandalone {
             if (mblnCmdScreen && pane.AbsorbedHwnd == mhwndCmdScreen) return;   // the conversation view shows it and takes the keys
             if (QuestionKeysOn() && pane.AbsorbedHwnd == mhwndQuestionKeys) return;   // so does a question (Story 6875)
             bool blnShowing = fPaneKeys.MenuShowing(cConsoleInput.ReadScreen(pane.AbsorbedHwnd));
-            bool blnNew = blnShowing && !mblnMenuSeen;
-            mblnMenuSeen = blnShowing;
-            if (!blnNew) return;
+            // A question's list is a menu on screen too, and it shows before the record says the
+            // agent is asking. So the Keys window waits for a second sighting, and never opens
+            // while the newest message is a question with no answer (Story 6886: it still
+            // popped up over a question).
+            if (!blnShowing) { mintMenuSightings = 0; mblnMenuSeen = false; return; }
+            if (mblnMenuSeen) return;
+            if (++mintMenuSightings < 2) return;
+            if (QuestionWaitingAtEnd()) return;
+            mblnMenuSeen = true;
             // "Yours": the keyboard is (or was, before you switched away) in this box, or you sent from it just now.
             Control ctlActive = frmDock.ActiveControl;
             bool blnMine = this.ContainsFocus || (ctlActive != null && this.Contains(ctlActive))
@@ -1063,6 +1077,43 @@ namespace AgentDockStandalone {
             vwLive.SetQuestionCursor(strAt);
             vwLive.SetQuestionTicks(lstTicks.Count == 0 ? null : lstTicks.ToArray());
             vwLive.SetScreenChoices(vwLive.NeedsScreenChoices() ? ScreenChoices(astrLines) : null);
+        }
+
+        // A choice clicked in the conversation (Story 6886): the keys that move the terminal's
+        // cursor to it, then Enter (Space in a pick more than one list), sent one at a time.
+        private void PickByClick(cQuestionItem ait, int aintIndex) {
+            fAgentAbsorbedTerminal pane = mfncTarget();
+            if (pane == null || pane.IsDisposed || !QuestionKeysOn() || pane.AbsorbedHwnd != mhwndQuestionKeys) {
+                mactStatus("That question is not waiting in the terminal now.");
+                return;
+            }
+            if (txtPrompt.TextLength > 0) { mactStatus("Empty the box first, then click your choice."); return; }
+            int intAt = -1;
+            cQuestionChoice cur = cConversationView.CursorChoice(ait, vwLive.QuestionCursor);
+            if (cur != null) intAt = ait.Choices.IndexOf(cur);
+            List<string> lstKeys = new List<string>();
+            if (intAt >= 0) {
+                string strMove = cConsoleInput.KeyCode(aintIndex > intAt ? Keys.Down : Keys.Up);
+                for (int n = Math.Abs(aintIndex - intAt); n > 0; n--) lstKeys.Add(strMove);
+                lstKeys.Add(ait.Multi ? " " : "\r");
+            } else if (String.IsNullOrEmpty(vwLive.QuestionCursor) && aintIndex < 9) {
+                lstKeys.Add((aintIndex + 1).ToString());   // no cursor seen: its number picks it
+            } else {
+                mactStatus("The terminal is on another part of the question. Answer that part first, then click.");
+                return;
+            }
+            vwLive.NotePick(ait, ait.Choices[aintIndex].Label);
+            IntPtr hwnd = pane.AbsorbedHwnd;
+            Timer t = new Timer();
+            t.Interval = 70;
+            t.Tick += delegate {
+                if (lstKeys.Count == 0) { t.Stop(); t.Dispose(); ReadCmdScreenSoon(150); return; }
+                string strProblem = cConsoleInput.PressKeys(hwnd, lstKeys[0]);
+                lstKeys.RemoveAt(0);
+                if (strProblem != null) { mactStatus("Not sent: " + strProblem); lstKeys.Clear(); }
+            };
+            t.Start();
+            mactStatus("Picked " + ait.Choices[aintIndex].Label + ".");
         }
 
         // The numbered choices on the terminal's screen ("> 1. Yes", "  2. No"): the run of
