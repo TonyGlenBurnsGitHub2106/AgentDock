@@ -231,7 +231,9 @@ to the end).
 - **What you send shows at once** at the bottom of the conversation, before the agent has taken
   it up. The conversation is read from the agent's own record, and an agent writes a message typed
   while it works into its record only when it gets to it. Then the message moves to where the
-  agent took it. Commands such as `/model` are not echoed.
+  agent took it. Commands such as `/model` are not echoed. A pasted message works the same way:
+  Claude Code records a paste wrapped in its own markers, and the conversation shows only the text
+  you pasted.
 - **A resumed session** (`/resume`, or starting the agent with `--resume`) shows its whole
   conversation. For GitHub Copilot CLI the dock follows the session Copilot is writing to, which
   can take up to ten seconds after a resume.

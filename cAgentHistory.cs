@@ -536,6 +536,8 @@ namespace AgentDockStandalone {
                                 continue;
                             }
                             if (strText == null || IsHarnessText(strText)) continue;
+                            strText = UnwrapPaste(strText);
+                            if (strText == null) continue;
                             lst.Add(new cHistoryEntry(strText, false));
                             strLastMsgId = null;
                         }
@@ -581,7 +583,19 @@ namespace AgentDockStandalone {
             Dictionary<string, object> fake = new Dictionary<string, object>();
             fake["content"] = att["prompt"];
             string strText = TextBlocks(fake, true);
-            return strText == null || IsHarnessText(strText) ? null : strText;
+            return strText == null || IsHarnessText(strText) ? null : UnwrapPaste(strText);
+        }
+
+        // Claude Code records a pasted prompt wrapped in <pasted_content id="..."> ...
+        // </pasted_content id="..."> tags (Story 6882). Shown with the tags, it is not what was
+        // typed, and the compose box's pending echo never matched it, so the prompt stayed pinned
+        // under the answer. The tags are dropped and the text inside kept. Null when nothing is left.
+        private static readonly Regex RX_PASTE_TAG = new Regex(@"</?pasted_content(?:\s+id=""[^""]*"")?\s*>");
+
+        internal static string UnwrapPaste(string astr) {
+            if (astr == null || astr.IndexOf("pasted_content", StringComparison.Ordinal) < 0) return astr;
+            string s = RX_PASTE_TAG.Replace(astr, "").Trim();
+            return s.Length == 0 ? null : s;
         }
 
         // The text of a message: its content when that is a string, else its text blocks joined.
