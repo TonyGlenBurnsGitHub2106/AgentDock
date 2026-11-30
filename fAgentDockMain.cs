@@ -345,6 +345,7 @@ namespace AgentDockStandalone {
                 SpawnPanes(mintInitialSpawn);
             } else if (mblnInitialAbsorb) {
                 AbsorbAllRunning();
+                RestoreLastPane();
             }
             // Restarted as administrator to open an admin pane (Story 6817): open it now.
             if (Program.SpawnAdminOnStart && IsRunningElevated()) {
@@ -741,7 +742,7 @@ namespace AgentDockStandalone {
             HashSet<IntPtr> already = SnapshotAbsorbedHwnds();
             bool blnDockAdmin = IsRunningElevated();
             int intCount = 0;
-            foreach (IntPtr h in FindTerminalHwnds()) {
+            foreach (IntPtr h in InLastOrder(FindTerminalHwnds())) {
                 if (already.Contains(h)) continue;
                 if (!blnDockAdmin && IsWindowElevated(h)) {
                     StringBuilder sbTitle = new StringBuilder(256);
@@ -761,6 +762,71 @@ namespace AgentDockStandalone {
                 if (intCount >= amaxCount) break;
             }
             return intCount;
+        }
+
+        // ------------------------------------------------------------------- The pane you were on
+        // An update or restart hands every pane to the new dock. The new dock used to come up on
+        // whichever pane it took in last, in whatever order Windows listed them (Story 6886, Tony:
+        // "when I update agent doc, it does not focus the tab I was on before ... so I suddenly
+        // find myself in a different conversation and I don't realize it"). So the closing dock
+        // writes the panes' order and the current one to config\last-panes.txt, and the new dock
+        // takes them in that order and makes that pane current again. Read only within 10 minutes.
+        private const string CNST_LAST_PANES = "last-panes.txt";
+        private List<IntPtr> mlstLastOrder;
+        private IntPtr mhwndLastCurrent = IntPtr.Zero;
+
+        private void SaveLastPanes() {
+            try {
+                if (mPanes == null || String.IsNullOrEmpty(cDockSettings.ConfigFolder)) return;
+                fAgentAbsorbedTerminal cur = ComposeTarget();
+                List<string> lst = new List<string>();
+                lst.Add(cur == null ? "0" : cur.AbsorbedHwnd.ToInt64().ToString());
+                foreach (Form f in mPanes.OrderedPanes()) {
+                    fAgentAbsorbedTerminal abs = f as fAgentAbsorbedTerminal;
+                    if (abs != null) lst.Add(abs.AbsorbedHwnd.ToInt64().ToString());
+                }
+                File.WriteAllLines(Path.Combine(cDockSettings.ConfigFolder, CNST_LAST_PANES), lst.ToArray());
+            } catch (Exception) { }
+        }
+
+        private void LoadLastPanes() {
+            if (mlstLastOrder != null) return;
+            mlstLastOrder = new List<IntPtr>();
+            try {
+                if (String.IsNullOrEmpty(cDockSettings.ConfigFolder)) return;
+                string strFile = Path.Combine(cDockSettings.ConfigFolder, CNST_LAST_PANES);
+                if (!File.Exists(strFile) || (DateTime.Now - File.GetLastWriteTime(strFile)).TotalMinutes > 10) return;
+                string[] astr = File.ReadAllLines(strFile);
+                long n;
+                for (int i = 0; i < astr.Length; i++) {
+                    if (!Int64.TryParse(astr[i].Trim(), out n)) continue;
+                    if (i == 0) mhwndLastCurrent = new IntPtr(n); else mlstLastOrder.Add(new IntPtr(n));
+                }
+            } catch (Exception) { }
+        }
+
+        // The terminals in the order the last dock had them; any it did not have come after.
+        private List<IntPtr> InLastOrder(List<IntPtr> alst) {
+            LoadLastPanes();
+            if (mlstLastOrder.Count == 0) return alst;
+            List<IntPtr> lst = new List<IntPtr>();
+            foreach (IntPtr h in mlstLastOrder) if (alst.Contains(h)) lst.Add(h);
+            foreach (IntPtr h in alst) if (!lst.Contains(h)) lst.Add(h);
+            return lst;
+        }
+
+        // The pane that was current in the last dock is current again, and shown.
+        private void RestoreLastPane() {
+            LoadLastPanes();
+            if (mhwndLastCurrent == IntPtr.Zero || mPanes == null) return;
+            foreach (Form f in mPanes.OrderedPanes()) {
+                fAgentAbsorbedTerminal abs = f as fAgentAbsorbedTerminal;
+                if (abs == null || abs.AbsorbedHwnd != mhwndLastCurrent) continue;
+                mPanes.SetCurrentPane(abs);
+                abs.Activate();
+                this.tslStatus.Text = "Back on " + abs.Text + ", the pane you were on.";
+                return;
+            }
         }
 
         // Puts a new pane in the dock and takes its terminal in (Story 6850). With conversation
@@ -1349,6 +1415,7 @@ namespace AgentDockStandalone {
         // Every pane goes to the desktop alive (as Unparent All does), then the dock closes
         // without the terminate prompt -- there is nothing left to terminate.
         private void ReleaseAllPanesAndClose() {
+            SaveLastPanes();
             List<fAgentAbsorbedTerminal> lst = new List<fAgentAbsorbedTerminal>();
             foreach (Form f in this.MdiChildren) {
                 fAgentAbsorbedTerminal abs = f as fAgentAbsorbedTerminal;
