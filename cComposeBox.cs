@@ -1062,6 +1062,34 @@ namespace AgentDockStandalone {
             }
             vwLive.SetQuestionCursor(strAt);
             vwLive.SetQuestionTicks(lstTicks.Count == 0 ? null : lstTicks.ToArray());
+            vwLive.SetScreenChoices(vwLive.NeedsScreenChoices() ? ScreenChoices(astrLines) : null);
+        }
+
+        // The numbered choices on the terminal's screen ("> 1. Yes", "  2. No"): the run of
+        // numbered lines nearest the bottom, holding the cursor's line when there is one. Null
+        // when there are fewer than two (Story 6886).
+        private static readonly System.Text.RegularExpressions.Regex RX_SCREEN_CHOICE = new System.Text.RegularExpressions.Regex(
+            @"^[\u276F>\u203A\u25B6]?\s*(\d{1,2})[.)]\s+(.+?)\s*$");
+
+        private static List<string> ScreenChoices(string[] aastrLines) {
+            if (aastrLines == null) return null;
+            List<string> lstRun = null;
+            int intExpect = 0;
+            for (int i = aastrLines.Length - 1; i >= 0; i--) {
+                string t = (aastrLines[i] ?? "").Trim().Trim('\u2503', '\u2502', '|').Trim();
+                System.Text.RegularExpressions.Match m = RX_SCREEN_CHOICE.Match(t);
+                if (m.Success) {
+                    int n = Int32.Parse(m.Groups[1].Value);
+                    if (lstRun == null || n != intExpect) { lstRun = new List<string>(); }
+                    lstRun.Insert(0, m.Groups[2].Value);
+                    intExpect = n - 1;
+                    if (n == 1 && lstRun.Count >= 2) return lstRun;   // read up to choice 1: done
+                } else if (lstRun != null && t.Length > 0) {
+                    // A description line under a choice is fine. Anything else ends the run.
+                    if (intExpect == 0 && lstRun.Count >= 2) return lstRun;
+                }
+            }
+            return lstRun != null && lstRun.Count >= 2 && intExpect == 0 ? lstRun : null;
         }
 
         // A screen line that marks a choice as picked (Story 6886): a ticked box ("[x]", a check

@@ -328,9 +328,13 @@ namespace AgentDockStandalone {
             }
             string strHeader = aargs.ContainsKey("header") ? aargs["header"] as string : null;
             if (!String.IsNullOrEmpty(strHeader)) it.Header = strHeader;
-            foreach (string strKey in new string[] { "choices", "options" }) {
+            // The choices: under a name we know, else the first list among the arguments (Story
+            // 6886: at work the question showed but its choices did not).
+            List<string> lstKeys = new List<string>(new string[] { "choices", "options", "answers", "suggestions", "suggested_answers", "enum", "items" });
+            foreach (KeyValuePair<string, object> kv in aargs) if (!lstKeys.Contains(kv.Key) && kv.Value is object[]) lstKeys.Add(kv.Key);
+            foreach (string strKey in lstKeys) {
                 object[] a = aargs.ContainsKey(strKey) ? aargs[strKey] as object[] : null;
-                if (a == null) continue;
+                if (a == null || a.Length == 0) continue;
                 foreach (object o in a) {
                     Dictionary<string, object> d = o as Dictionary<string, object>;
                     string strLabel = d == null ? TextOf(o) : (TextOf(d.ContainsKey("label") ? d["label"] : null) ?? TextOf(d));

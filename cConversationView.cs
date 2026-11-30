@@ -435,7 +435,7 @@ namespace AgentDockStandalone {
             using (Font fntBold = new Font(this.Font, FontStyle.Bold))
             using (Font fntSmallBold = new Font(mfntCaption, FontStyle.Bold)) {
                 for (int q = 0; q < aEntry.Questions.Count; q++) {
-                    cQuestionItem it = aEntry.Questions[q];
+                    cQuestionItem it = WithScreenChoices(aEntry.Questions[q], aEntry);
                     if (q > 0) {
                         // A thin rule between two questions.
                         if (blnPaint) using (Pen pen = new Pen(Color.FromArgb(90, clrEdge))) ag.DrawLine(pen, intLeft, y + 4, intLeft + intInner, y + 4);
@@ -599,6 +599,40 @@ namespace AgentDockStandalone {
                 break;
             }
             Invalidate();
+        }
+
+        // Choices read off the terminal's screen, for a waiting question whose record gave none
+        // (Story 6886: Copilot at work showed the question but not its choices).
+        private List<cQuestionChoice> mlstScreenChoices;
+
+        public void SetScreenChoices(List<string> alstLabels) {
+            string strNew = alstLabels == null ? null : String.Join("\n", alstLabels.ToArray());
+            string strOld = mlstScreenChoices == null ? null : String.Join("\n", mlstScreenChoices.ConvertAll(c => c.Label).ToArray());
+            if (strNew == strOld) return;
+            mlstScreenChoices = alstLabels == null ? null : alstLabels.ConvertAll(s => new cQuestionChoice(s, null));
+            Relayout();
+        }
+
+        // Whether the newest waiting question has a part with no choices of its own.
+        public bool NeedsScreenChoices() {
+            if (mstrAsking == null) return false;
+            for (int i = mlstEntries.Count - 1; i >= 0; i--) {
+                if (mlstEntries[i].Questions == null) continue;
+                foreach (cQuestionItem it in mlstEntries[i].Questions) if (it.Choices.Count == 0) return true;
+                return false;
+            }
+            return false;
+        }
+
+        // A part to draw: itself, or (no choices, waiting) a copy with the screen's choices.
+        private cQuestionItem WithScreenChoices(cQuestionItem ait, cHistoryEntry aEntry) {
+            if (ait.Choices.Count > 0 || mlstScreenChoices == null || mstrAsking == null || !IsNewestQuestion(aEntry)) return ait;
+            cQuestionItem it = new cQuestionItem();
+            it.Header = ait.Header;
+            it.Text   = ait.Text;
+            it.Multi  = ait.Multi;
+            it.Choices.AddRange(mlstScreenChoices);
+            return it;
         }
 
         // The terminal's lines that carry a check mark, or null.
