@@ -518,8 +518,7 @@ namespace AgentDockStandalone {
             if (!mblnLive || apane == null || apane.IsDisposed) return;
             mblnCmdScreen  = true;
             mhwndCmdScreen = apane.AbsorbedHwnd;
-            mstrCmdSent    = (astrCommand ?? "").Trim();       // empty: a question's screen (Story 6873)
-            mblnQuestionScreen = false;
+            mstrCmdSent    = (astrCommand ?? "").Trim();
             ShowCmdScreen(apane);
             // The agent takes a moment to draw what the command shows.
             ReadCmdScreenSoon(400);
@@ -528,7 +527,6 @@ namespace AgentDockStandalone {
         private void EndCmdScreen() {
             if (!mblnCmdScreen) return;
             mblnCmdScreen = false;
-            mblnQuestionScreen = false;
             tmrCmdRead.Stop();
             mstrLiveStamp = null;
             if (mlstLiveRaw != null) vwLive.SetEntries(Shown(mlstLiveRaw), true);
@@ -545,19 +543,14 @@ namespace AgentDockStandalone {
             string[] astrLines = null;
             try { astrLines = cConsoleInput.ReadScreen(apane.AbsorbedHwnd); } catch (Exception) { }
             if (astrLines == null) { mblnCmdScreen = false; return; }
-            if (mstrCmdSent.Length == 0) {
-                vwLive.SetScreen(apane.Text + " is asking you a question. To pick an answer, use the arrows and Enter "
-                    + "while the box below is empty (Esc, Tab and Space go to it too). To answer in words, type them in "
-                    + "the box and press Enter. The conversation comes back once it is answered.", astrLines);
-                return;
-            }
             vwLive.SetScreen("You sent " + mstrCmdSent + ". The terminal shows this now. While the box below is empty, "
                 + "the arrows, Enter, Esc, Tab and Space go to it. Typing in the box brings the conversation back.", astrLines);
         }
 
         // Keys for the terminal while a command's screen shows and the box is empty. True when used.
         private bool CmdScreenKey(KeyEventArgs e) {
-            if (!mblnCmdScreen || txtPrompt.TextLength > 0 || e.Control || e.Alt) return false;
+            bool blnQuestion = !mblnCmdScreen && QuestionKeysOn();
+            if ((!mblnCmdScreen && !blnQuestion) || txtPrompt.TextLength > 0 || e.Control || e.Alt) return false;
             switch (e.KeyCode) {
                 case Keys.Up: case Keys.Down: case Keys.Left: case Keys.Right:
                 case Keys.PageUp: case Keys.PageDown: case Keys.Home: case Keys.End:
@@ -566,7 +559,7 @@ namespace AgentDockStandalone {
                 default: return false;
             }
             fAgentAbsorbedTerminal pane = mfncTarget();
-            if (pane == null || pane.IsDisposed || pane.AbsorbedHwnd != mhwndCmdScreen) { EndCmdScreen(); return false; }
+            if (pane == null || pane.IsDisposed || pane.AbsorbedHwnd != (blnQuestion ? mhwndQuestionKeys : mhwndCmdScreen)) { EndCmdScreen(); return false; }
             string strCode = e.KeyCode == Keys.Space ? " " : cConsoleInput.KeyCode(e.KeyData);
             if (strCode == null) return false;
             string strProblem = cConsoleInput.PressKeys(pane.AbsorbedHwnd, strCode);
@@ -924,6 +917,7 @@ namespace AgentDockStandalone {
             if (frmDock == null || frmDock.WindowState == FormWindowState.Minimized) return;
             if (!cDockSettings.KeysAutoOpen || fPaneKeys.IsOpenFor(pane)) return;
             if (mblnCmdScreen && pane.AbsorbedHwnd == mhwndCmdScreen) return;   // the conversation view shows it and takes the keys
+            if (QuestionKeysOn() && pane.AbsorbedHwnd == mhwndQuestionKeys) return;   // so does a question (Story 6875)
             bool blnShowing = fPaneKeys.MenuShowing(cConsoleInput.ReadScreen(pane.AbsorbedHwnd));
             bool blnNew = blnShowing && !mblnMenuSeen;
             mblnMenuSeen = blnShowing;
@@ -1003,29 +997,56 @@ namespace AgentDockStandalone {
             return aintState == 1 ? Color.FromArgb(255, 214, 120) : Color.FromArgb(170, 225, 170);
         }
 
-        // A question waiting for you (Story 6873). The question is shown as a bubble, but it is
-        // answered in the terminal: a pick from choices with the arrows and Enter, or words typed
-        // in. So while it waits, the conversation view shows the terminal's screen the way it does
-        // after a slash command (same keys: while the box is empty, the arrows, Enter, Esc, Tab
-        // and Space go to the terminal; words typed in the box and sent are the answer). Shown
-        // once per question: typing in the box brings the conversation back and it stays back.
-        // When the question is answered, the conversation returns by itself.
-        private bool   mblnQuestionScreen;              // the screen up is for a question, not a command
-        private IntPtr mhwndQuestionSeen = IntPtr.Zero; // the pane whose question was already shown
+        // A question waiting for you (Story 6873, reworked in Story 6875). Tony: "The quesions are
+        // coming up for a second, flashing, and then the ugly question shows ... It should not
+        // show the ugly one at all and should show the pretty one." 6873 swapped the conversation
+        // for the terminal's screen while a question waited, which hid the styled question. Now
+        // the conversation stays, with the question drawn in its style, and the keys go to the
+        // terminal from the box instead: while the box is empty, the arrows, Enter, Esc, Tab and
+        // Space go to it, and the choice the terminal's cursor is on is read off its screen and
+        // shown in the question. Words typed in the box and sent are the answer. The Keys window
+        // stays shut for it. A note under the question says how to answer.
+        private IntPtr mhwndQuestionKeys = IntPtr.Zero;   // the pane whose question takes the keys
+
+        private bool QuestionKeysOn() {
+            if (mhwndQuestionKeys == IntPtr.Zero || !mblnLive) return false;
+            fAgentAbsorbedTerminal pane = mfncTarget();
+            return pane != null && !pane.IsDisposed && pane.AbsorbedHwnd == mhwndQuestionKeys;
+        }
 
         private void QuestionScreen(fAgentAbsorbedTerminal apane, bool ablnAsking) {
             if (apane == null || apane.IsDisposed) return;
             if (!ablnAsking) {
-                if (mhwndQuestionSeen == apane.AbsorbedHwnd) mhwndQuestionSeen = IntPtr.Zero;
-                if (mblnQuestionScreen && mblnCmdScreen && mhwndCmdScreen == apane.AbsorbedHwnd) EndCmdScreen();
+                if (mhwndQuestionKeys == apane.AbsorbedHwnd) {
+                    mhwndQuestionKeys = IntPtr.Zero;
+                    vwLive.SetAsking(null);
+                    vwLive.SetQuestionCursor(null);
+                }
                 return;
             }
-            if (!mblnLive || mhwndQuestionSeen == apane.AbsorbedHwnd) return;
-            mhwndQuestionSeen = apane.AbsorbedHwnd;
-            if (mblnCmdScreen || txtPrompt.TextLength > 0) return;
-            StartCmdScreen(apane, null);
-            mblnQuestionScreen = mblnCmdScreen;
-            mactStatus(apane.Text + " is asking you something. Answer it in the conversation view, or type your answer below.");
+            if (!mblnLive) return;
+            if (mhwndQuestionKeys != apane.AbsorbedHwnd) {
+                mhwndQuestionKeys = apane.AbsorbedHwnd;
+                mactStatus(apane.Text + " is asking you something. Pick with the arrows and Enter, or type your answer below.");
+            }
+            vwLive.SetAsking("Pick with the arrows and Enter while the box below is empty, or type your answer there and press Enter.");
+            ReadQuestionCursor(apane);
+        }
+
+        // The line the terminal's cursor is on in the question's list ("> 2. Blue" and the like),
+        // or null. Read on the window's thread, like the menu check.
+        private void ReadQuestionCursor(fAgentAbsorbedTerminal apane) {
+            if (apane == null || apane.IsDisposed) return;
+            string[] astrLines = null;
+            try { astrLines = cConsoleInput.ReadScreen(apane.AbsorbedHwnd); } catch (Exception) { }
+            string strAt = null;
+            if (astrLines != null) {
+                for (int i = astrLines.Length - 1; i >= 0; i--) {
+                    string t = (astrLines[i] ?? "").Trim().TrimStart('\u2503', '\u2502', '|').Trim();
+                    if (t.Length > 1 && (t[0] == '\u276F' || t[0] == '>' || t[0] == '\u203A' || t[0] == '\u25B6')) { strAt = t.Substring(1).Trim(); break; }
+                }
+            }
+            vwLive.SetQuestionCursor(strAt);
         }
 
         private void SampleTabColors() {
@@ -1160,13 +1181,14 @@ namespace AgentDockStandalone {
             txtPrompt.PreviewKeyDown += delegate(object s, PreviewKeyDownEventArgs e) {
                 // Tab and Escape reach KeyDown only while the list is open, or while a command's
                 // screen takes the keys.
-                if ((SlashOpen() || (mblnCmdScreen && txtPrompt.TextLength == 0))
+                if ((SlashOpen() || ((mblnCmdScreen || QuestionKeysOn()) && txtPrompt.TextLength == 0))
                     && (e.KeyCode == Keys.Tab || e.KeyCode == Keys.Escape)) e.IsInputKey = true;
             };
             tmrCmdRead.Tick += delegate {
                 tmrCmdRead.Stop();
                 fAgentAbsorbedTerminal pane = mfncTarget();
                 if (mblnCmdScreen && pane != null && !pane.IsDisposed && pane.AbsorbedHwnd == mhwndCmdScreen) ShowCmdScreen(pane);
+                else if (QuestionKeysOn()) ReadQuestionCursor(pane);
             };
             txtPrompt.Leave      += delegate { HideSlash(); };
             this.VisibleChanged  += delegate { if (!this.Visible) HideSlash(); };

@@ -271,7 +271,8 @@ namespace AgentDockStandalone {
                 mlstBubbles.Add(b);
             }
             mintContentEnd = y;
-            this.AutoScrollMinSize = new Size(0, mlstBubbles.Count == 0 ? 0 : y + (mblnWorking ? CNST_WORKING_H : 0));
+            this.AutoScrollMinSize = new Size(0, mlstBubbles.Count == 0 ? 0
+                : y + (mblnWorking ? CNST_WORKING_H : 0) + (mstrAsking != null ? CNST_ASKING_H + 10 : 0));
             if (mblnPinned) ScrollToBottom();
             Invalidate();
         }
@@ -387,6 +388,7 @@ namespace AgentDockStandalone {
                 TextRenderer.DrawText(g, b.Shown, this.Font, rcText, clrText, TextFlags());
             }
             if (mblnWorking) PaintWorking(g, mintContentEnd + intDy);
+            else if (mstrAsking != null) PaintAsking(g, mintContentEnd + intDy);
         }
 
         private int mintContentEnd;
@@ -406,6 +408,8 @@ namespace AgentDockStandalone {
             bool blnPaint = ag != null;
             Color clrEdge = QuestionColor();
             string strPicked = PickedFor(aEntry);
+            // The terminal's cursor counts only on the newest question, while it waits.
+            string strCursor = strPicked == null && mstrAsking != null && IsNewestQuestion(aEntry) ? mstrQCursor : null;
             Color clrViewBack = mTheme.IsSystem ? SystemColors.Window : mTheme.InputBack;
             Color clrFill, clrText;
             switch (k) {
@@ -479,8 +483,8 @@ namespace AgentDockStandalone {
                     y += szQ.Height + CNST_Q_GAP + 2;
 
                     if (it.Choices.Count == 0) continue;
-                    if (k == eQuestionKind.Banner) y = BannerChips(ag, it, arc, y, clrEdge, clrFill, strPicked);
-                    else y = ChoiceRows(ag, it, k, intLeft, intInner, y, clrFill, clrEdge, clrText, clrSoft, fntBold, strPicked);
+                    if (k == eQuestionKind.Banner) y = BannerChips(ag, it, arc, y, clrEdge, clrFill, strPicked, strCursor);
+                    else y = ChoiceRows(ag, it, k, intLeft, intInner, y, clrFill, clrEdge, clrText, clrSoft, fntBold, strPicked, strCursor);
                 }
             }
             return y - arc.Y + (k == eQuestionKind.Buttons ? 2 : CNST_Q_PAD - CNST_Q_GAP);
@@ -543,6 +547,58 @@ namespace AgentDockStandalone {
             return mlstEntries[i + 1].Answer;
         }
 
+        // While a question waits (Story 6875): the note under it saying how to answer, and the
+        // line the terminal's cursor is on, which marks a choice. Both null when none waits.
+        private string mstrAsking;
+        private string mstrQCursor;
+        private const int CNST_ASKING_H = 34;
+
+        public void SetAsking(string astrNote) {
+            if (astrNote == mstrAsking) return;
+            mstrAsking = astrNote;
+            Relayout();
+        }
+
+        public void SetQuestionCursor(string astrLine) {
+            if (astrLine == mstrQCursor) return;
+            mstrQCursor = astrLine;
+            Invalidate();
+        }
+
+        private bool IsNewestQuestion(cHistoryEntry aEntry) {
+            for (int i = mlstEntries.Count - 1; i >= 0; i--)
+                if (mlstEntries[i].Questions != null) return mlstEntries[i] == aEntry;
+            return false;
+        }
+
+        // The choice whose label the cursor's line holds (the longest such label, so "Yes, add the
+        // check" wins over "Yes"), or null.
+        private static cQuestionChoice CursorChoice(cQuestionItem ait, string astrLine) {
+            if (String.IsNullOrEmpty(astrLine)) return null;
+            cQuestionChoice best = null;
+            foreach (cQuestionChoice c in ait.Choices) {
+                if (c.Label.Length == 0 || astrLine.IndexOf(c.Label, StringComparison.OrdinalIgnoreCase) < 0) continue;
+                if (best == null || c.Label.Length > best.Label.Length) best = c;
+            }
+            return best;
+        }
+
+        // The note under a waiting question, in a pill of the question's color.
+        private void PaintAsking(Graphics g, int y) {
+            Size sz = TextRenderer.MeasureText(mstrAsking, mfntCaption, new Size(Math.Max(60, this.ClientSize.Width - 2 * CNST_MARGIN - 24), 0),
+                TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix);
+            Rectangle rc = new Rectangle(CNST_MARGIN, y - 4, Math.Min(this.ClientSize.Width - 2 * CNST_MARGIN, sz.Width + 24), sz.Height + 10);
+            Color clr = QuestionColor();
+            using (GraphicsPath path = Rounded(rc, Math.Min(rc.Height / 2, 12)))
+            using (SolidBrush br = new SolidBrush(Color.FromArgb(46, clr)))
+            using (Pen pen = new Pen(clr, 1F)) {
+                g.FillPath(br, path);
+                g.DrawPath(pen, path);
+            }
+            TextRenderer.DrawText(g, mstrAsking, mfntCaption, new Rectangle(rc.X + 12, rc.Y + 5, rc.Width - 24, rc.Height - 10),
+                ForeColorFor(), TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix | TextFormatFlags.Left);
+        }
+
         // Whether a choice is the one you picked (a line of the answer is its label).
         private static bool IsPicked(cQuestionChoice ac, string astrPicked) {
             if (String.IsNullOrEmpty(astrPicked) || ac.Label.Length == 0) return false;
@@ -555,7 +611,7 @@ namespace AgentDockStandalone {
         // button) then the label in bold with its description under it. Card puts each choice in
         // its own box, Buttons makes each a rounded button. Your pick is filled in and checked.
         private int ChoiceRows(Graphics ag, cQuestionItem ait, eQuestionKind ak, int aintLeft, int aintInner, int y,
-                               Color aclrFill, Color aclrEdge, Color aclrText, Color aclrSoft, Font afntBold, string astrPicked) {
+                               Color aclrFill, Color aclrEdge, Color aclrText, Color aclrSoft, Font afntBold, string astrPicked, string astrCursor) {
             bool blnPaint = ag != null;
             bool blnBoxed = ak == eQuestionKind.Card || ak == eQuestionKind.Buttons;
             int intRowPad = blnBoxed ? 7 : 2;
@@ -563,6 +619,7 @@ namespace AgentDockStandalone {
             for (int i = 0; i < ait.Choices.Count; i++) {
                 cQuestionChoice c = ait.Choices[i];
                 bool blnPicked = IsPicked(c, astrPicked);
+                bool blnCursor = c == CursorChoice(ait, astrCursor);
                 int intTextX = aintLeft + intRowPad + intMark + 10;
                 int intTextW = Math.Max(20, aintLeft + aintInner - intRowPad - intTextX);
                 Size szLabel = TextRenderer.MeasureText(c.Label, afntBold, new Size(intTextW, Int32.MaxValue), TextFlags());
@@ -572,7 +629,17 @@ namespace AgentDockStandalone {
                 int intRowH = Math.Max(intMark, intTextH) + 2 * intRowPad;
                 if (blnPaint) {
                     Rectangle rcRow = new Rectangle(aintLeft, y, aintInner, intRowH);
-                    double dblTint = blnPicked ? (mTheme.IsDark ? 0.40 : 0.28) : (mTheme.IsDark ? 0.17 : 0.09);
+                    double dblTint = blnPicked ? (mTheme.IsDark ? 0.40 : 0.28)
+                                   : blnCursor ? (mTheme.IsDark ? 0.30 : 0.20) : (mTheme.IsDark ? 0.17 : 0.09);
+                    if (blnCursor) {
+                        // The choice the terminal's cursor is on (Story 6875): a ring around it,
+                        // and a tint behind it where the style has no box of its own.
+                        Rectangle rcRing = Rectangle.Inflate(rcRow, 3, 2);
+                        using (GraphicsPath pRing = Rounded(rcRing, ak == eQuestionKind.Buttons ? Math.Min(rcRing.Height / 2, 16) : 8)) {
+                            if (!blnBoxed) using (SolidBrush brTint = new SolidBrush(Blend(aclrFill, aclrEdge, dblTint))) ag.FillPath(brTint, pRing);
+                            using (Pen penRing = new Pen(aclrEdge, 2.5F)) ag.DrawPath(penRing, pRing);
+                        }
+                    }
                     if (ak == eQuestionKind.Card) {
                         using (GraphicsPath p = Rounded(rcRow, 6))
                         using (SolidBrush br = new SolidBrush(Blend(aclrFill, aclrEdge, dblTint)))
@@ -619,7 +686,8 @@ namespace AgentDockStandalone {
         // Banner: the choices as numbered chips in rows, centered, wrapping when they do not fit.
         // Descriptions are left out (the Text style or a Popup shows them). Once answered, your
         // pick is solid and checked and the others step back.
-        private int BannerChips(Graphics ag, cQuestionItem ait, Rectangle arc, int y, Color aclrEdge, Color aclrFill, string astrPicked) {
+        private int BannerChips(Graphics ag, cQuestionItem ait, Rectangle arc, int y, Color aclrEdge, Color aclrFill, string astrPicked, string astrCursor) {
+            cQuestionChoice choCursor = CursorChoice(ait, astrCursor);
             int intMaxW = Math.Max(40, arc.Width - 2 * CNST_Q_PAD);
             List<Size> lstSizes = new List<Size>();
             List<string> lstText = new List<string>();
@@ -645,6 +713,9 @@ namespace AgentDockStandalone {
                         Color clrChip = blnSolid ? aclrEdge : Blend(aclrFill, aclrEdge, 0.30);
                         using (GraphicsPath p = Rounded(rcChip, intRowH / 2))
                         using (SolidBrush br = new SolidBrush(clrChip)) ag.FillPath(br, p);
+                        if (ait.Choices[i] == choCursor)
+                            using (GraphicsPath pRing = Rounded(Rectangle.Inflate(rcChip, 3, 3), intRowH / 2 + 3))
+                            using (Pen penRing = new Pen(ForeColorFor(), 2F)) ag.DrawPath(penRing, pRing);
                         TextRenderer.DrawText(ag, lstText[i], this.Font, rcChip, Contrast(clrChip),
                             TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis);
                         x += lstSizes[i].Width + 8;
