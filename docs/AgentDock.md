@@ -202,9 +202,9 @@ to the end).
 - **A question from the agent** (Claude Code's questions with choices, Copilot's ask-the-user
   questions) shows in Run conversation with its choices, and your answer follows as your own bubble
   with a check mark. Once you have answered, your pick is marked among the choices too. While the
-  question waits, the conversation view shows the terminal's screen: pick with the arrows and Enter
-  while the box is empty, or type your answer in the box and press Enter. The conversation comes
-  back by itself once the question is answered.
+  question waits it stays in the conversation in its style, with a note under it: pick with the
+  arrows and Enter while the box is empty (they go to the terminal, and the choice its cursor is
+  on gets a ring), or type your answer in the box and press Enter.
 - **Question styles**: Settings -> Palette has a **Questions** list beside Bubbles. **Card** (the
   default) puts the question in a card with a Question band across its top and each choice in its
   own numbered box. **Buttons** makes each choice a rounded button. **Callout** is a box with a bar
