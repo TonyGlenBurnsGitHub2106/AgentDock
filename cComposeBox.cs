@@ -562,6 +562,7 @@ namespace AgentDockStandalone {
             if (pane == null || pane.IsDisposed || pane.AbsorbedHwnd != (blnQuestion ? mhwndQuestionKeys : mhwndCmdScreen)) { EndCmdScreen(); return false; }
             string strCode = e.KeyCode == Keys.Space ? " " : cConsoleInput.KeyCode(e.KeyData);
             if (strCode == null) return false;
+            if (blnQuestion && (e.KeyCode == Keys.Enter || e.KeyCode == Keys.Space)) vwLive.NoteQuestionKey();   // Story 6886
             string strProblem = cConsoleInput.PressKeys(pane.AbsorbedHwnd, strCode);
             if (strProblem != null) mactStatus("Not sent: " + strProblem);
             e.SuppressKeyPress = true;
@@ -1040,13 +1041,23 @@ namespace AgentDockStandalone {
             string[] astrLines = null;
             try { astrLines = cConsoleInput.ReadScreen(apane.AbsorbedHwnd); } catch (Exception) { }
             string strAt = null;
+            List<string> lstTicks = new List<string>();
             if (astrLines != null) {
                 for (int i = astrLines.Length - 1; i >= 0; i--) {
                     string t = (astrLines[i] ?? "").Trim().TrimStart('\u2503', '\u2502', '|').Trim();
-                    if (t.Length > 1 && (t[0] == '\u276F' || t[0] == '>' || t[0] == '\u203A' || t[0] == '\u25B6')) { strAt = t.Substring(1).Trim(); break; }
+                    if (strAt == null && t.Length > 1 && (t[0] == '\u276F' || t[0] == '>' || t[0] == '\u203A' || t[0] == '\u25B6')) strAt = t.Substring(1).Trim();
+                    if (HasTick(t)) lstTicks.Add(t);
                 }
             }
             vwLive.SetQuestionCursor(strAt);
+            vwLive.SetQuestionTicks(lstTicks.Count == 0 ? null : lstTicks.ToArray());
+        }
+
+        // A screen line that marks a choice as picked (Story 6886): a ticked box ("[x]", a check
+        // mark, a filled circle) or the review's arrow ("-> Green").
+        private static bool HasTick(string astrLine) {
+            if (astrLine.IndexOf("[x]", StringComparison.OrdinalIgnoreCase) >= 0) return true;
+            return astrLine.IndexOfAny(new char[] { '\u2713', '\u2714', '\u2611', '\u2612', '\u25C9', '\u2192' }) >= 0;
         }
 
         private void SampleTabColors() {
@@ -1540,6 +1551,7 @@ namespace AgentDockStandalone {
                 txtPrompt.Clear();
                 mdtSent = DateTime.Now;
                 AddPending(pane, strText);
+                if (mblnLive) vwLive.ScrollToBottom();   // what you just said, at the bottom (Story 6886)
                 mactStatus("Sent to " + pane.Text + ".");
                 if (strText.TrimStart().StartsWith("/") && mblnLive) {
                     StartCmdScreen(pane, strText);

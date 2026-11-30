@@ -160,6 +160,11 @@ namespace AgentDockStandalone {
             List<cHistoryEntry> lst = alstEntries ?? new List<cHistoryEntry>();
             if (ablnToBottom) mblnPinned = true;
             if (!ablnToBottom && SameAs(lst)) return;
+            // Your own new message always brings the view to the bottom, even when you had
+            // scrolled up to read (Story 6886, Tony: "the conversation should always go to the
+            // bottom, but my comments are not").
+            for (int i = lst.Count - 1; i >= 0 && i >= lst.Count - 4 && !mblnPinned; i--)
+                if (!lst[i].IsAnswer && !HasEntry(lst[i])) mblnPinned = true;
             mlstEntries = lst;
             mastrScreen = null;
             mstrMessage = lst.Count == 0 ? "No conversation yet." : "";
@@ -168,6 +173,13 @@ namespace AgentDockStandalone {
 
         // True while the view follows the newest message (see SetEntries).
         private bool mblnPinned = true;
+
+        // Whether the view already shows this message (same speaker and text).
+        private bool HasEntry(cHistoryEntry ae) {
+            foreach (cHistoryEntry e in mlstEntries)
+                if (e.IsAnswer == ae.IsAnswer && e.Text == ae.Text) return true;
+            return false;
+        }
 
         private bool SameAs(List<cHistoryEntry> alst) {
             if (alst.Count != mlstEntries.Count) return false;
@@ -483,8 +495,10 @@ namespace AgentDockStandalone {
                     y += szQ.Height + CNST_Q_GAP + 2;
 
                     if (it.Choices.Count == 0) continue;
-                    if (k == eQuestionKind.Banner) y = BannerChips(ag, it, arc, y, clrEdge, clrFill, strPicked, strCursor);
-                    else y = ChoiceRows(ag, it, k, intLeft, intInner, y, clrFill, clrEdge, clrText, clrSoft, fntBold, strPicked, strCursor);
+                    // While it waits, what you have picked so far shows as picked (Story 6886).
+                    string strItemPicked = strPicked ?? (mstrAsking != null && IsNewestQuestion(aEntry) ? LivePicked(it) : null);
+                    if (k == eQuestionKind.Banner) y = BannerChips(ag, it, arc, y, clrEdge, clrFill, strItemPicked, strCursor);
+                    else y = ChoiceRows(ag, it, k, intLeft, intInner, y, clrFill, clrEdge, clrText, clrSoft, fntBold, strItemPicked, strCursor);
                 }
             }
             return y - arc.Y + (k == eQuestionKind.Buttons ? 2 : CNST_Q_PAD - CNST_Q_GAP);
@@ -556,6 +570,7 @@ namespace AgentDockStandalone {
         public void SetAsking(string astrNote) {
             if (astrNote == mstrAsking) return;
             mstrAsking = astrNote;
+            if (astrNote == null) { mdicLivePicks.Clear(); mastrTicks = null; }
             Relayout();
         }
 
@@ -563,6 +578,55 @@ namespace AgentDockStandalone {
             if (astrLine == mstrQCursor) return;
             mstrQCursor = astrLine;
             Invalidate();
+        }
+
+        // What you have picked while the newest question waits (Story 6886, Tony: "I could not
+        // see what was selected"). Two sources: the choice the cursor was on when you pressed
+        // Enter or Space here, and lines of the terminal's screen that carry a check mark (a
+        // multiple-pick list, the review before Submit). Keyed by the question's words, because
+        // the entries are read afresh every few seconds.
+        private readonly Dictionary<string, List<string>> mdicLivePicks = new Dictionary<string, List<string>>();
+        private string[] mastrTicks;
+
+        private static string QuestionKey(cQuestionItem ait) { return ait.Header + "\u0001" + ait.Text; }
+
+        // Enter or Space went to the terminal: the choice under the cursor is picked (in a
+        // multiple-pick list, picked or unpicked).
+        public void NoteQuestionKey() {
+            if (mstrAsking == null || String.IsNullOrEmpty(mstrQCursor)) return;
+            cHistoryEntry e = null;
+            for (int i = mlstEntries.Count - 1; i >= 0 && e == null; i--) if (mlstEntries[i].Questions != null) e = mlstEntries[i];
+            if (e == null) return;
+            foreach (cQuestionItem it in e.Questions) {
+                cQuestionChoice c = CursorChoice(it, mstrQCursor);
+                if (c == null) continue;
+                List<string> lst;
+                if (!mdicLivePicks.TryGetValue(QuestionKey(it), out lst)) { lst = new List<string>(); mdicLivePicks[QuestionKey(it)] = lst; }
+                if (!it.Multi) { lst.Clear(); lst.Add(c.Label); }
+                else if (lst.Contains(c.Label)) lst.Remove(c.Label);
+                else lst.Add(c.Label);
+                break;
+            }
+            Invalidate();
+        }
+
+        // The terminal's lines that carry a check mark, or null.
+        public void SetQuestionTicks(string[] aastrLines) {
+            mastrTicks = aastrLines;
+            Invalidate();
+        }
+
+        // This question's picks so far, one per line, or null.
+        private string LivePicked(cQuestionItem ait) {
+            List<string> lst = new List<string>();
+            if (mastrTicks != null)
+                foreach (string s in mastrTicks) {
+                    cQuestionChoice c = CursorChoice(ait, s);
+                    if (c != null && !lst.Contains(c.Label)) lst.Add(c.Label);
+                }
+            List<string> lstKeys;
+            if (lst.Count == 0 && mdicLivePicks.TryGetValue(QuestionKey(ait), out lstKeys)) lst.AddRange(lstKeys);
+            return lst.Count == 0 ? null : String.Join("\n", lst.ToArray());
         }
 
         private bool IsNewestQuestion(cHistoryEntry aEntry) {
@@ -602,8 +666,12 @@ namespace AgentDockStandalone {
         // Whether a choice is the one you picked (a line of the answer is its label).
         private static bool IsPicked(cQuestionChoice ac, string astrPicked) {
             if (String.IsNullOrEmpty(astrPicked) || ac.Label.Length == 0) return false;
-            foreach (string strLine in astrPicked.Split('\n'))
+            foreach (string strLine in astrPicked.Split('\n')) {
                 if (String.Equals(strLine.Trim(), ac.Label, StringComparison.OrdinalIgnoreCase)) return true;
+                // Several picks from one list come back as "Apples, Cherries".
+                foreach (string strPart in strLine.Split(','))
+                    if (String.Equals(strPart.Trim(), ac.Label, StringComparison.OrdinalIgnoreCase)) return true;
+            }
             return false;
         }
 

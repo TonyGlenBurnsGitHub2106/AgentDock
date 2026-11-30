@@ -363,6 +363,7 @@ namespace AgentDockStandalone {
                     cQuestionItem it = new cQuestionItem();
                     it.Text   = Str(q, "question") ?? "";
                     it.Header = Str(q, "header") ?? "";
+                    it.Multi  = q.ContainsKey("multiSelect") && true.Equals(q["multiSelect"]);
                     object[] opts = q.ContainsKey("options") ? q["options"] as object[] : null;
                     if (opts != null) {
                         foreach (object oo in opts) {
@@ -380,10 +381,15 @@ namespace AgentDockStandalone {
 
         // Your answer, from the tool result's text: each "Q"="A" pair's answer, one per line.
         // Anything else (you declined, or the tool failed) is shown as it came, first line only.
+        private static readonly Regex RX_ANSWER_LINE = new Regex(@"^\s*Answer:\s*(.+?)\s*$", RegexOptions.Multiline);
+
         private static cHistoryEntry ClaudeAnswer(string astrResult) {
             string s = astrResult ?? "";
             List<string> lst = new List<string>();
             foreach (Match m in RX_CLAUDE_ANSWER.Matches(s)) lst.Add(m.Groups[2].Value.Replace("\\\"", "\""));
+            // "Clarify" instead of submitting (Story 6886): the picks come back as
+            // '- "Q"' then '  Answer: A' lines.
+            if (lst.Count == 0) foreach (Match m in RX_ANSWER_LINE.Matches(s)) lst.Add(m.Groups[1].Value.Trim());
             if (lst.Count > 0) return AnswerEntry(String.Join("\n", lst.ToArray()));
             string strFirst = s.Trim().Split('\n')[0].Trim();
             cHistoryEntry e = AnswerEntry(null);

@@ -61,6 +61,7 @@ namespace AgentDockStandalone {
     internal sealed class cQuestionItem {
         public string Header = "";
         public string Text = "";
+        public bool Multi;      // more than one choice may be picked (Story 6886)
         public readonly List<cQuestionChoice> Choices = new List<cQuestionChoice>();
     }
 
