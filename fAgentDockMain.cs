@@ -426,7 +426,7 @@ namespace AgentDockStandalone {
                 Win32.POINT wp = new Win32.POINT();
                 wp.x = pt.X; wp.y = pt.Y;
                 IntPtr h = Win32.WindowFromPoint(wp);
-                if (h != IntPtr.Zero && Win32.GetAncestor(h, Win32.GA_ROOT) == this.Handle) mPanes.NoteClick(h);
+                if (h != IntPtr.Zero && Win32.GetAncestor(h, Win32.GA_ROOT) == this.Handle) { mdtIgnoreFocusUntil = DateTime.MinValue; mhwndLastCurrent = IntPtr.Zero; mPanes.NoteClick(h); }
             }
             mblnButtonWasDown = blnDown;
         }
@@ -445,6 +445,10 @@ namespace AgentDockStandalone {
         private void FocusHookCallback(IntPtr hWinEventHook, uint eventType, IntPtr hwnd,
                                        int idObject, int idChild, uint idEventThread, uint dwmsEventTime) {
             try {
+                // Right after the panes come back from an update, Windows moves the focus through
+                // each terminal as it is taken in. That is not you choosing a pane, so it is
+                // ignored until the pane you were on has been restored (Story 6886).
+                if (DateTime.Now < mdtIgnoreFocusUntil) return;
                 if (hwnd != IntPtr.Zero && mPanes != null) mPanes.NoteClick(hwnd);
             } catch { /* a hook must never throw */ }
         }
@@ -470,7 +474,11 @@ namespace AgentDockStandalone {
                     if (clicked != IntPtr.Zero && !this.IsDisposed) {
                         // This runs on the hook's own thread: the dock's objects are touched only
                         // on its window thread.
-                        this.BeginInvoke(new MethodInvoker(delegate { if (mPanes != null) mPanes.NoteClick(clicked); }));
+                        this.BeginInvoke(new MethodInvoker(delegate {
+                            mdtIgnoreFocusUntil = DateTime.MinValue;   // you clicked: that pane wins
+                            mhwndLastCurrent = IntPtr.Zero;
+                            if (mPanes != null) mPanes.NoteClick(clicked);
+                        }));
                         IntPtr root = Win32.GetAncestor(clicked, Win32.GA_ROOT);
                         if (root == mhwndSelf && Win32.GetForegroundWindow() != mhwndSelf) {
                             // Never inside the hook (Story 6826): BringSelfForward attaches to the
@@ -816,9 +824,24 @@ namespace AgentDockStandalone {
         }
 
         // The pane that was current in the last dock is current again, and shown.
+        private DateTime mdtIgnoreFocusUntil = DateTime.MinValue;
+
+        // Restored now, and again once the focus changes from taking the panes in have settled.
         private void RestoreLastPane() {
             LoadLastPanes();
             if (mhwndLastCurrent == IntPtr.Zero || mPanes == null) return;
+            mdtIgnoreFocusUntil = DateTime.Now.AddSeconds(4);
+            RestoreLastPaneNow();
+            foreach (int intMs in new int[] { 600, 2000, 3800 }) {
+                Timer t = new Timer();
+                t.Interval = intMs;
+                t.Tick += delegate { t.Stop(); t.Dispose(); RestoreLastPaneNow(); };
+                t.Start();
+            }
+        }
+
+        private void RestoreLastPaneNow() {
+            if (mhwndLastCurrent == IntPtr.Zero || mPanes == null || this.IsDisposed) return;
             foreach (Form f in mPanes.OrderedPanes()) {
                 fAgentAbsorbedTerminal abs = f as fAgentAbsorbedTerminal;
                 if (abs == null || abs.AbsorbedHwnd != mhwndLastCurrent) continue;

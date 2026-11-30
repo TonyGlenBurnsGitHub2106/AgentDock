@@ -264,6 +264,7 @@ namespace AgentDockStandalone {
             vwLive.BubbleClicked += new Action<cHistoryEntry>(OpenBubble);
             vwLive.ReplyClicked  += new Action<cHistoryEntry>(ReplyToBubble);
             vwLive.QuestionChoiceClicked += new Action<cQuestionItem, int>(PickByClick);   // Story 6886
+            vwLive.AskingNoteClicked += new Action(SubmitByClick);
             vwLive.Status        += delegate(string astr) { mactStatus(astr); };
             splPrompt.Dock      = DockStyle.Bottom;
             splPrompt.Height    = 5;
@@ -1045,7 +1046,7 @@ namespace AgentDockStandalone {
             if (!ablnAsking) {
                 if (mhwndQuestionKeys == apane.AbsorbedHwnd) {
                     mhwndQuestionKeys = IntPtr.Zero;
-                    vwLive.SetAsking(null);
+                    vwLive.SetAsking(null); mblnSubmitStep = false;
                     vwLive.SetQuestionCursor(null);
                 }
                 return;
@@ -1055,7 +1056,9 @@ namespace AgentDockStandalone {
                 mhwndQuestionKeys = apane.AbsorbedHwnd;
                 mactStatus(apane.Text + " is asking you something. Pick with the arrows and Enter, or type your answer below.");
             }
-            vwLive.SetAsking("Pick with the arrows and Enter while the box below is empty, or type your answer there and press Enter.");
+            vwLive.SetAsking(mblnSubmitStep
+                ? "Your answers are ready. Click here to submit them, or press Enter while the box below is empty."
+                : "Pick with the arrows and Enter while the box below is empty, click a choice, or type your answer there and press Enter.");
             ReadQuestionCursor(apane);
         }
 
@@ -1074,9 +1077,41 @@ namespace AgentDockStandalone {
                     if (HasTick(t)) lstTicks.Add(t);
                 }
             }
+            // The last step of a question with several parts: the terminal asks you to submit
+            // (Story 6886, Tony: "The terminal was waiting for me to submit answers").
+            bool blnSubmit = false;
+            if (astrLines != null)
+                foreach (string s in astrLines)
+                    if (s != null && (s.IndexOf("Submit answers", StringComparison.OrdinalIgnoreCase) >= 0
+                                   || s.IndexOf("Ready to submit", StringComparison.OrdinalIgnoreCase) >= 0)) { blnSubmit = true; break; }
+            if (blnSubmit != mblnSubmitStep) {
+                mblnSubmitStep = blnSubmit;
+                vwLive.SetAsking(blnSubmit
+                    ? "Your answers are ready. Click here to submit them, or press Enter while the box below is empty."
+                    : "Pick with the arrows and Enter while the box below is empty, click a choice, or type your answer there and press Enter.");
+            }
             vwLive.SetQuestionCursor(strAt);
             vwLive.SetQuestionTicks(lstTicks.Count == 0 ? null : lstTicks.ToArray());
             vwLive.SetScreenChoices(vwLive.NeedsScreenChoices() ? ScreenChoices(astrLines) : null);
+        }
+
+        private bool mblnSubmitStep;
+
+        // The note under the question clicked: at the Submit step, submits (Enter on Submit;
+        // from Cancel, Up first).
+        private void SubmitByClick() {
+            if (!mblnSubmitStep) return;
+            fAgentAbsorbedTerminal pane = mfncTarget();
+            if (pane == null || pane.IsDisposed || !QuestionKeysOn() || pane.AbsorbedHwnd != mhwndQuestionKeys) return;
+            string strCursor = vwLive.QuestionCursor ?? "";
+            IntPtr hwnd = pane.AbsorbedHwnd;
+            if (strCursor.IndexOf("Cancel", StringComparison.OrdinalIgnoreCase) >= 0)
+                cConsoleInput.PressKeys(hwnd, cConsoleInput.KeyCode(Keys.Up));
+            Timer t = new Timer();
+            t.Interval = 90;
+            t.Tick += delegate { t.Stop(); t.Dispose(); cConsoleInput.PressKeys(hwnd, "\r"); ReadCmdScreenSoon(150); };
+            t.Start();
+            mactStatus("Submitted your answers.");
         }
 
         // A choice clicked in the conversation (Story 6886): the keys that move the terminal's

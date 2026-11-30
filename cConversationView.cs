@@ -645,6 +645,8 @@ namespace AgentDockStandalone {
         private readonly List<ChoiceHit> mlstChoiceHits = new List<ChoiceHit>();
         private bool mblnHitsOn;
         public event Action<cQuestionItem, int> QuestionChoiceClicked;
+        public event Action AskingNoteClicked;   // the note under a waiting question (Submit)
+        private Rectangle mrcAsking;
 
         public string QuestionCursor { get { return mstrQCursor; } }
 
@@ -705,6 +707,7 @@ namespace AgentDockStandalone {
             Size sz = TextRenderer.MeasureText(mstrAsking, mfntCaption, new Size(Math.Max(60, this.ClientSize.Width - 2 * CNST_MARGIN - 24), 0),
                 TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix);
             Rectangle rc = new Rectangle(CNST_MARGIN, y - 4, Math.Min(this.ClientSize.Width - 2 * CNST_MARGIN, sz.Width + 24), sz.Height + 10);
+            mrcAsking = rc;
             Color clr = QuestionColor();
             using (GraphicsPath path = Rounded(rc, Math.Min(rc.Height / 2, 12)))
             using (SolidBrush br = new SolidBrush(Color.FromArgb(46, clr)))
@@ -1016,7 +1019,7 @@ namespace AgentDockStandalone {
         protected override void OnMouseMove(MouseEventArgs e) {
             base.OnMouseMove(e);
             if (mMenu != null && mMenu.Visible) return;     // keep the bubble the menu is for outlined
-            this.Cursor = ChoiceAt(e.Location) != null ? Cursors.Hand : Cursors.Default;
+            this.Cursor = ChoiceAt(e.Location) != null || (mstrAsking != null && mrcAsking.Contains(e.Location)) ? Cursors.Hand : Cursors.Default;
             Bubble b = HitTest(e.Location);
             if (b == mHover) return;
             mHover = b;
@@ -1038,6 +1041,7 @@ namespace AgentDockStandalone {
             if (e.Button == MouseButtons.Left) {
                 ChoiceHit h = ChoiceAt(e.Location);
                 if (h != null && QuestionChoiceClicked != null) QuestionChoiceClicked(h.Item, h.Index);
+                else if (h == null && mstrAsking != null && mrcAsking.Contains(e.Location) && AskingNoteClicked != null) AskingNoteClicked();
                 return;
             }
             if (e.Button != MouseButtons.Right) return;
