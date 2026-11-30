@@ -297,13 +297,15 @@ namespace AgentDockStandalone {
                 string strId = data.ContainsKey("toolCallId") ? data["toolCallId"] as string : null;
                 if (strId != null) asetAsk.Add(strId);
                 Dictionary<string, object> args = ArgsOf(ajs, data);
-                return new cHistoryEntry(QuestionOf(args ?? data), true);
+                List<cQuestionItem> lstItems = new List<cQuestionItem>();
+                lstItems.Add(QuestionOf(args ?? data));
+                return cAgentHistory.QuestionEntry(lstItems);
             }
             if (ablnAnswersOnly) return null;
             object oResult = data.ContainsKey("result") ? data["result"] : (data.ContainsKey("response") ? data["response"] : null);
             string strAnswer = TextOf(oResult);
             if (String.IsNullOrEmpty(strAnswer)) strAnswer = TextOf(data.ContainsKey("answer") ? data["answer"] : null);
-            return new cHistoryEntry(String.IsNullOrEmpty(strAnswer) ? "Answered in the terminal." : "My answer: " + strAnswer.Trim(), false);
+            return cAgentHistory.AnswerEntry(strAnswer);
         }
 
         private static Dictionary<string, object> ArgsOf(JavaScriptSerializer ajs, Dictionary<string, object> adata) {
@@ -318,24 +320,27 @@ namespace AgentDockStandalone {
             return null;
         }
 
-        private static string QuestionOf(Dictionary<string, object> aargs) {
-            string strQuestion = null;
+        private static cQuestionItem QuestionOf(Dictionary<string, object> aargs) {
+            cQuestionItem it = new cQuestionItem();
             foreach (string strKey in new string[] { "question", "prompt", "message", "text", "title" }) {
-                strQuestion = aargs.ContainsKey(strKey) ? aargs[strKey] as string : null;
-                if (!String.IsNullOrEmpty(strQuestion)) break;
+                string s = aargs.ContainsKey(strKey) ? aargs[strKey] as string : null;
+                if (!String.IsNullOrEmpty(s)) { it.Text = s; break; }
             }
-            List<string> lstChoices = new List<string>();
+            string strHeader = aargs.ContainsKey("header") ? aargs["header"] as string : null;
+            if (!String.IsNullOrEmpty(strHeader)) it.Header = strHeader;
             foreach (string strKey in new string[] { "choices", "options" }) {
                 object[] a = aargs.ContainsKey(strKey) ? aargs[strKey] as object[] : null;
                 if (a == null) continue;
                 foreach (object o in a) {
-                    string s = TextOf(o);
-                    if (!String.IsNullOrEmpty(s)) lstChoices.Add(s);
+                    Dictionary<string, object> d = o as Dictionary<string, object>;
+                    string strLabel = d == null ? TextOf(o) : (TextOf(d.ContainsKey("label") ? d["label"] : null) ?? TextOf(d));
+                    string strDesc  = d != null && d.ContainsKey("description") ? d["description"] as string : null;
+                    if (!String.IsNullOrEmpty(strLabel)) it.Choices.Add(new cQuestionChoice(strLabel, strDesc));
                 }
                 break;
             }
-            if (String.IsNullOrEmpty(strQuestion)) strQuestion = "(The question is in the terminal.)";
-            return cAgentHistory.QuestionText(strQuestion, lstChoices);
+            if (it.Text.Length == 0) it.Text = "(The question is in the terminal.)";
+            return it;
         }
 
         // Text out of a string, or an object's label / content / text / value, or an array of those.

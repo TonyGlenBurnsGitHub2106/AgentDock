@@ -655,6 +655,8 @@ namespace AgentDockStandalone {
             }
             if (IsCard) PaintHeader();
             cConversationFont fontPrompt = cPaneThemes.PromptFontFor(hwnd);
+            cQuestionStyle qstyle = cPaneThemes.QuestionStyleFor(hwnd);
+            vwLive.SetQuestionStyle(qstyle);
             string strKey = theme.Name + "|" + style.Name + "|" + font.Name + "|" + fontPrompt.Name;
             if (strKey == mstrThemeKey) return;
             mstrThemeKey = strKey;
@@ -683,7 +685,8 @@ namespace AgentDockStandalone {
             List<cHistoryEntry> lstOut = new List<cHistoryEntry>();
             for (int i = 0; i < lst.Count; i++) {
                 bool blnNextIsAnswer = i + 1 < lst.Count && lst[i + 1].IsAnswer;
-                if (lst[i].IsAnswer && blnNextIsAnswer) continue;   // a working note: another answer follows
+                // A working note: another answer follows. A question is never one (Story 6874).
+                if (lst[i].IsAnswer && blnNextIsAnswer && lst[i].Questions == null) continue;
                 lstOut.Add(lst[i]);
             }
             return WithPending(pane, alst, lstOut);

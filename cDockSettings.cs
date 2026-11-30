@@ -216,8 +216,22 @@ namespace AgentDockStandalone {
             }
         }
 
+        // How an agent's questions are drawn (Story 6874): a style name from cQuestionStyle,
+        // picked in the Palette. Card by default.
+        public const string KEY_QUESTION_STYLE = "QuestionStyle";
+
+        public static string QuestionStyle {
+            get {
+                string strValue;
+                if (mdicValues.TryGetValue(KEY_QUESTION_STYLE, out strValue) && strValue.Length > 0)
+                    return cQuestionStyle.Named(strValue).Name;
+                return cQuestionStyle.CNST_DEFAULT;
+            }
+        }
+
         // Saves the look of every pane at once (the Palette's Save for All Panes).
-        public static void SaveLook(string astrTheme, string astrStyle, string astrFont, string astrPromptFont) {
+        public static void SaveLook(string astrTheme, string astrStyle, string astrFont, string astrPromptFont, string astrQuestionStyle) {
+            mdicValues[KEY_QUESTION_STYLE] = cQuestionStyle.Named(astrQuestionStyle).Name;
             mdicValues[KEY_PROMPT_FONT] = cConversationFont.Named(astrPromptFont).Name;
             mdicValues[KEY_COMPOSE_THEME]     = cComposeTheme.Named(astrTheme).Name;
             mdicValues[KEY_BUBBLE_STYLE]      = cBubbleStyle.Named(astrStyle).Name;
@@ -394,6 +408,10 @@ namespace AgentDockStandalone {
                  + "\r\n"
                  + "# The compose box font, where prompts are written. Picked in Settings -> Palette.\r\n"
                  + KEY_PROMPT_FONT + " = " + PromptFont + "\r\n"
+                 + "\r\n"
+                 + "# How an agent's questions are drawn in the conversation: Text, Card, Buttons, Callout,\r\n"
+                 + "#   Form or Banner. Picked in Settings -> Palette. A pane can have its own.\r\n"
+                 + KEY_QUESTION_STYLE + " = " + QuestionStyle + "\r\n"
                  + "\r\n"
                  + "# true: the compose box's Send area is folded away (the > strip at its right edge).\r\n"
                  + KEY_COMPOSE_SEND_HIDDEN + " = " + (ComposeSendHidden ? "true" : "false") + "\r\n"

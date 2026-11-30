@@ -194,17 +194,23 @@ to the end).
 - **The agent's state** shows at the right of the status bar while the compose box is on: the pane
   in Send to and **Thinking...** (amber) while it works on your prompt, or **Idle** (green) when it
   is waiting for you, or **Waiting for your answer** (blue) when it has asked you a question. It is
-  checked about once a second.
+  checked about once a second. In Run conversation an **Agent is working...** marker also sits under
+  the last message until the agent has finished its answer. It works for Claude Code and GitHub
+  Copilot CLI. Copilot writes down no "finished" mark, so for Copilot the dock works it out from
+  what was written last (a turn that ran tools counts as still working, until two minutes pass with
+  nothing new). With another agent nothing shows.
 - **A question from the agent** (Claude Code's questions with choices, Copilot's ask-the-user
-  questions) shows in Run conversation as a bubble starting "Question for you:", with its choices
-  numbered, and your answer follows as your own bubble starting "My answer:". While the question
-  waits, the conversation view shows the terminal's screen: pick with the arrows and Enter while
-  the box is empty, or type your answer in the box and press Enter. The conversation comes back by
-  itself once the question is answered. In Run conversation an **Agent is
-  working...** marker also sits under the last message until the agent has finished its answer.
-  It works for Claude Code and GitHub Copilot CLI. Copilot writes down no "finished" mark, so for
-  Copilot the dock works it out from what was written last (a turn that ran tools counts as still
-  working, until two minutes pass with nothing new). With another agent nothing shows.
+  questions) shows in Run conversation with its choices, and your answer follows as your own bubble
+  with a check mark. Once you have answered, your pick is marked among the choices too. While the
+  question waits, the conversation view shows the terminal's screen: pick with the arrows and Enter
+  while the box is empty, or type your answer in the box and press Enter. The conversation comes
+  back by itself once the question is answered.
+- **Question styles**: Settings -> Palette has a **Questions** list beside Bubbles. **Card** (the
+  default) puts the question in a card with a Question band across its top and each choice in its
+  own numbered box. **Buttons** makes each choice a rounded button. **Callout** is a box with a bar
+  of color down its side and a numbered list. **Form** puts a round option button beside each
+  choice. **Banner** runs across the whole width with the choices as chips in a row. **Text** shows
+  it as plain text in an answer bubble. Save for All Panes or Save for Pane, as with the bubbles.
 - **`/clear` empties Run conversation too.** Type `/clear` in a pane (in the terminal or the
   compose box) and its conversation above the text starts empty, like the terminal, for Claude
   Code and Copilot alike. Up still reaches the prompts from before it.

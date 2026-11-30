@@ -19,7 +19,7 @@ namespace AgentDockStandalone {
     // pane to the right for each terminal").
     //
     // config\panethemes.txt, one line per place: "place <tab> theme <tab> style <tab> font <tab>
-    // hidesend <tab> promptfont", "-" for follow the global look. (1.0.40 keyed the lines by terminal window; those
+    // hidesend <tab> promptfont <tab> question", "-" for follow the global look. (1.0.40 keyed the lines by terminal window; those
     // lines are ignored.)
     internal static class cPaneThemes {
 
@@ -32,8 +32,9 @@ namespace AgentDockStandalone {
             public string Style;
             public string Font;
             public string PromptFont;   // the compose box's font
+            public string Question;     // how questions are drawn (Story 6874)
             public int    HideSend = -1;    // 1 hidden, 0 shown, -1 never chosen: hidden (Story 6850)
-            public bool IsEmpty { get { return Theme == null && Style == null && Font == null && PromptFont == null && HideSend < 0; } }
+            public bool IsEmpty { get { return Theme == null && Style == null && Font == null && PromptFont == null && Question == null && HideSend < 0; } }
         }
 
         private static Dictionary<int, Override> mdicPlaces;
@@ -73,6 +74,7 @@ namespace AgentDockStandalone {
                         string strHide = parts.Length > 4 ? parts[4].Trim() : "";
                         o.HideSend = strHide == "1" ? 1 : (strHide == "0" ? 0 : -1);
                         o.PromptFont = parts.Length > 5 && Known(parts[5], cConversationFont.Exists) ? cConversationFont.Named(parts[5].Trim()).Name : null;
+                        o.Question = parts.Length > 6 && Known(parts[6], cQuestionStyle.Exists) ? cQuestionStyle.Named(parts[6].Trim()).Name : null;
                         if (!o.IsEmpty) mdicPlaces[intPlace] = o;
                     }
                 }
@@ -101,11 +103,12 @@ namespace AgentDockStandalone {
         public static string StyleOverride(IntPtr ahwnd) { Override o = Find(ahwnd); return o == null ? null : o.Style; }
         public static string FontOverride(IntPtr ahwnd)  { Override o = Find(ahwnd); return o == null ? null : o.Font; }
         public static string PromptFontOverride(IntPtr ahwnd) { Override o = Find(ahwnd); return o == null ? null : o.PromptFont; }
+        public static string QuestionOverride(IntPtr ahwnd) { Override o = Find(ahwnd); return o == null ? null : o.Question; }
 
         // True when the pane follows the global look in everything.
         public static bool FollowsGlobal(IntPtr ahwnd) {
             Override o = Find(ahwnd);
-            return o == null || (o.Theme == null && o.Style == null && o.Font == null && o.PromptFont == null);
+            return o == null || (o.Theme == null && o.Style == null && o.Font == null && o.PromptFont == null && o.Question == null);
         }
 
         // What the pane shows: its own choice when it has one, else the global look.
@@ -119,6 +122,10 @@ namespace AgentDockStandalone {
 
         public static cConversationFont FontFor(IntPtr ahwnd) {
             return cConversationFont.Named(FontOverride(ahwnd) ?? cDockSettings.ConversationFont);
+        }
+
+        public static cQuestionStyle QuestionStyleFor(IntPtr ahwnd) {
+            return cQuestionStyle.Named(QuestionOverride(ahwnd) ?? cDockSettings.QuestionStyle);
         }
 
         public static cConversationFont PromptFontFor(IntPtr ahwnd) {
@@ -150,18 +157,19 @@ namespace AgentDockStandalone {
         }
 
         // The Theme Viewer's Save for This Pane: all three at once.
-        public static string SetLook(IntPtr ahwnd, string astrTheme, string astrStyle, string astrFont, string astrPromptFont) {
+        public static string SetLook(IntPtr ahwnd, string astrTheme, string astrStyle, string astrFont, string astrPromptFont, string astrQuestion) {
             return Change(ahwnd, delegate(Override o) {
                 o.Theme = cComposeTheme.Named(astrTheme).Name;
                 o.Style = cBubbleStyle.Named(astrStyle).Name;
                 o.Font  = cConversationFont.Named(astrFont).Name;
                 o.PromptFont = cConversationFont.Named(astrPromptFont).Name;
+                o.Question = cQuestionStyle.Named(astrQuestion).Name;
             });
         }
 
         // Use Global: the pane's place follows the global look in everything again.
         public static string Clear(IntPtr ahwnd) {
-            return Change(ahwnd, delegate(Override o) { o.Theme = null; o.Style = null; o.Font = null; o.PromptFont = null; });
+            return Change(ahwnd, delegate(Override o) { o.Theme = null; o.Style = null; o.Font = null; o.PromptFont = null; o.Question = null; });
         }
 
         public static string SetHideSendArea(IntPtr ahwnd, bool ablnHide) {
@@ -196,6 +204,7 @@ namespace AgentDockStandalone {
                       .Append('\t').Append(o.Font ?? CNST_FOLLOW)
                       .Append('\t').Append(o.HideSend == 1 ? "1" : (o.HideSend == 0 ? "0" : CNST_FOLLOW))
                       .Append('\t').Append(o.PromptFont ?? CNST_FOLLOW)
+                      .Append('\t').Append(o.Question ?? CNST_FOLLOW)
                       .Append("\r\n");
                 }
                 File.WriteAllText(strFile, sb.ToString());

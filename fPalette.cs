@@ -9,7 +9,7 @@ namespace AgentDockStandalone {
     // bubble styles, themes, etc. and a save to global or save to individual active pane for
     // whatever combination we decided we like"; then "it needs to be on the palette also").
     //
-    // Three lists, colors, bubbles and font, and a live preview of a short conversation drawn
+    // The lists, colors, bubbles, questions (Story 6874) and fonts, and a live preview of a short conversation drawn
     // the way the pick looks. Arrow keys step through a list, so a look can be tried in a second.
     // Save for All Panes makes it the global look, Save for Pane gives the chosen pane's place its
     // own, and Use Global sends that place back to the global look. Nothing changes until a save.
@@ -17,6 +17,7 @@ namespace AgentDockStandalone {
 
         private readonly ListBox lstColors = new ListBox();
         private readonly ListBox lstBubbles = new ListBox();
+        private readonly ListBox lstQuestions = new ListBox();   // how questions are drawn (Story 6874)
         private readonly ListBox lstFonts = new ListBox();
         private readonly ListBox lstPromptFonts = new ListBox();
         private readonly ComboBox cboFontSize = new ComboBox();
@@ -39,7 +40,7 @@ namespace AgentDockStandalone {
             mlstPanes = alstPanes ?? new List<fAgentAbsorbedTerminal>();
             this.Text            = "Palette - Agent Dock";
             this.StartPosition   = FormStartPosition.CenterParent;
-            this.Size            = new Size(1180, 660);
+            this.Size            = new Size(1320, 680);
             this.MinimumSize     = new Size(760, 460);
             this.ShowInTaskbar   = false;
             this.KeyPreview      = true;
@@ -50,6 +51,7 @@ namespace AgentDockStandalone {
             mblnLoading = true;
             foreach (cComposeTheme t in cComposeTheme.All) lstColors.Items.Add(t.Name);
             foreach (cBubbleStyle s in cBubbleStyle.All) lstBubbles.Items.Add(s.Name);
+            foreach (cQuestionStyle q in cQuestionStyle.All) lstQuestions.Items.Add(q.Name);
             foreach (cConversationFont f in cConversationFont.All) { lstFonts.Items.Add(f.Name); lstPromptFonts.Items.Add(f.Name); }
             chkHideNotes.Checked = cDockSettings.HideWorkingNotes;
             cboPane.Items.Add("Global look");
@@ -64,20 +66,21 @@ namespace AgentDockStandalone {
             // The three lists, side by side at the left.
             TableLayoutPanel tblLists = new TableLayoutPanel();
             tblLists.Dock = DockStyle.Left;
-            tblLists.Width = 600;
-            tblLists.ColumnCount = 4;
+            tblLists.Width = 740;
+            tblLists.ColumnCount = 5;
             tblLists.RowCount = 3;
-            tblLists.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 31F));
-            tblLists.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 23F));
-            tblLists.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 23F));
-            tblLists.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 23F));
+            tblLists.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 25F));
+            tblLists.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 18F));
+            tblLists.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 19F));
+            tblLists.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 19F));
+            tblLists.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 19F));
             tblLists.RowStyles.Add(new RowStyle(SizeType.Absolute, 22F));
             tblLists.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
             tblLists.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             tblLists.Padding = new Padding(8, 8, 4, 4);
-            string[] astrHeads = new string[] { "Colors", "Bubbles", "Font", "Prompt Font" };
-            ListBox[] alst = new ListBox[] { lstColors, lstBubbles, lstFonts, lstPromptFonts };
-            for (int i = 0; i < 4; i++) {
+            string[] astrHeads = new string[] { "Colors", "Bubbles", "Questions", "Font", "Prompt Font" };
+            ListBox[] alst = new ListBox[] { lstColors, lstBubbles, lstQuestions, lstFonts, lstPromptFonts };
+            for (int i = 0; i < 5; i++) {
                 Label lbl = new Label();
                 lbl.Text = astrHeads[i];
                 lbl.Font = new Font("Segoe UI", 9F, FontStyle.Bold);
@@ -97,13 +100,13 @@ namespace AgentDockStandalone {
                 cbo.Dock = DockStyle.Fill;
                 foreach (float f in cConversationFont.Sizes) cbo.Items.Add(cConversationFont.SizeText(f) + " pt");
                 cbo.SelectedIndexChanged += delegate { if (!mblnLoading) ShowPreview(); };
-                tblLists.Controls.Add(cbo, i + 2, 2);
+                tblLists.Controls.Add(cbo, i + 3, 2);
             }
             Label lblSize = new Label();
             lblSize.Text = "Size";
             lblSize.AutoSize = true;
             lblSize.Anchor = AnchorStyles.Right;
-            tblLists.Controls.Add(lblSize, 1, 2);
+            tblLists.Controls.Add(lblSize, 2, 2);
             lstFonts.SelectedIndexChanged += delegate { if (!mblnLoading) { SyncSize(cboFontSize, cConversationFont.Named(lstFonts.SelectedItem as string)); ShowPreview(); } };
             lstPromptFonts.SelectedIndexChanged += delegate { if (!mblnLoading) { SyncSize(cboPromptSize, cConversationFont.Named(lstPromptFonts.SelectedItem as string)); ShowPreview(); } };
             // Each color theme drawn in its own colors, so the list itself is a palette.
@@ -192,11 +195,22 @@ namespace AgentDockStandalone {
             lst.Add(new cHistoryEntry("The test step timed out: one test waits on a network share that was not mounted.\r\n\r\nI made the test skip itself when the share is missing, and the build is green again.", true));
             lst.Add(new cHistoryEntry("Great. Push it, please.", false));
             lst.Add(new cHistoryEntry("Pushed. The next nightly run will pick it up.", true));
+            // A question and its answer (Story 6874), to show the question style.
+            cQuestionItem it = new cQuestionItem();
+            it.Header = "Next step";
+            it.Text = "Should I also add a check that warns when the share is missing?";
+            it.Choices.Add(new cQuestionChoice("Yes, add the check", "A warning in the build log, the build still passes."));
+            it.Choices.Add(new cQuestionChoice("No, leave it", "Skipping the test is enough for now."));
+            List<cQuestionItem> lstItems = new List<cQuestionItem>();
+            lstItems.Add(it);
+            lst.Add(cAgentHistory.QuestionEntry(lstItems));
+            lst.Add(cAgentHistory.AnswerEntry("Yes, add the check"));
             return lst;
         }
 
         private cComposeTheme Theme() { return cComposeTheme.Named(lstColors.SelectedItem as string); }
         private cBubbleStyle  Style() { return cBubbleStyle.Named(lstBubbles.SelectedItem as string); }
+        private cQuestionStyle QStyle() { return cQuestionStyle.Named(lstQuestions.SelectedItem as string); }
         private cConversationFont FontPick() { return cConversationFont.Named(lstFonts.SelectedItem as string).WithSize(SizeOf(cboFontSize)); }
         private cConversationFont PromptFontPick() { return cConversationFont.Named(lstPromptFonts.SelectedItem as string).WithSize(SizeOf(cboPromptSize)); }
 
@@ -220,10 +234,11 @@ namespace AgentDockStandalone {
             cComposeTheme t = Theme();
             cBubbleStyle s = Style();
             vwPreview.ApplyTheme(t, s, FontPick());
+            vwPreview.SetQuestionStyle(QStyle());
             pnlPreview.BackColor = t.IsSystem ? SystemColors.Control : t.Back;
             lblDescription.ForeColor = t.IsSystem ? SystemColors.ControlText : t.Fore;
-            lblDescription.Text = t.Name + " colors, " + s.Name + " bubbles, " + FontPick().Name + " font, "
-                + PromptFontPick().Name + " prompt font. " + s.Description;
+            lblDescription.Text = t.Name + " colors, " + s.Name + " bubbles, " + QStyle().Name + " questions, " + FontPick().Name + " font, "
+                + PromptFontPick().Name + " prompt font. " + s.Description + " Questions: " + QStyle().Description;
             vwPreview.SetEntries(Sample(), true);
             pnlInput.Invalidate();
             lblSaved.Text = "";
@@ -272,6 +287,7 @@ namespace AgentDockStandalone {
             mblnLoading = true;
             Select(lstColors,  pane == null ? cDockSettings.ComposeTheme     : cPaneThemes.ThemeFor(hwnd).Name);
             Select(lstBubbles, pane == null ? cDockSettings.BubbleStyle      : cPaneThemes.StyleFor(hwnd).Name);
+            Select(lstQuestions, pane == null ? cDockSettings.QuestionStyle  : cPaneThemes.QuestionStyleFor(hwnd).Name);
             cConversationFont font = pane == null ? cConversationFont.Named(cDockSettings.ConversationFont) : cPaneThemes.FontFor(hwnd);
             cConversationFont fontPrompt = pane == null ? cConversationFont.Named(cDockSettings.PromptFont) : cPaneThemes.PromptFontFor(hwnd);
             Select(lstFonts, font.BaseName);
@@ -291,7 +307,7 @@ namespace AgentDockStandalone {
 
         private void SaveForAll() {
             try {
-                cDockSettings.SaveLook(Theme().Name, Style().Name, FontPick().Name, PromptFontPick().Name);
+                cDockSettings.SaveLook(Theme().Name, Style().Name, FontPick().Name, PromptFontPick().Name, QStyle().Name);
                 cPaneThemes.RaiseChanged();
                 lblSaved.Text = "Saved as the global look.";
             } catch (Exception ex) {
@@ -302,7 +318,7 @@ namespace AgentDockStandalone {
         private void SaveForPane() {
             fAgentAbsorbedTerminal pane = ChosenPane();
             if (pane == null) return;
-            string strProblem = cPaneThemes.SetLook(pane.AbsorbedHwnd, Theme().Name, Style().Name, FontPick().Name, PromptFontPick().Name);
+            string strProblem = cPaneThemes.SetLook(pane.AbsorbedHwnd, Theme().Name, Style().Name, FontPick().Name, PromptFontPick().Name, QStyle().Name);
             lblSaved.Text = strProblem == null ? "Saved for pane " + cboPane.SelectedIndex + "." : "Not saved: " + strProblem;
             btnGlobal.Enabled = strProblem == null;
         }

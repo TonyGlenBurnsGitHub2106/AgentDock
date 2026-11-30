@@ -77,6 +77,28 @@ namespace AgentDockStandalone {
         }
 
         private cConversationFont mFont = cConversationFont.Named(cConversationFont.CNST_DEFAULT);
+
+        // How questions are drawn (Story 6874). Text draws them as any answer is drawn.
+        private cQuestionStyle mQStyle = cQuestionStyle.Named(cQuestionStyle.CNST_DEFAULT);
+
+        public void SetQuestionStyle(cQuestionStyle aStyle) {
+            cQuestionStyle s = aStyle ?? cQuestionStyle.Named(cQuestionStyle.CNST_DEFAULT);
+            if (s == mQStyle) return;
+            mQStyle = s;
+            Relayout();
+        }
+
+        private bool Drawn(cHistoryEntry aEntry) {
+            return aEntry.Questions != null && mQStyle.Kind != eQuestionKind.Text;
+        }
+
+        // Your answer to a question, with a check mark, in every style but Text.
+        private string ShownText(cHistoryEntry aEntry) {
+            if (aEntry.Answer != null && mQStyle.Kind != eQuestionKind.Text) return CNST_CHECK + "  " + aEntry.Answer;
+            return Shorten(aEntry.Text);
+        }
+
+        private const string CNST_CHECK = "\u2713";
         private const int CNST_BAND   = 4;     // Card: room under the band's text
         private const int CNST_ACCENT = 6;     // Accent: the bar's width
 
@@ -217,7 +239,22 @@ namespace AgentDockStandalone {
                 b.Entry = entry;
                 b.ShowCaption = prev == null || prev.IsAnswer != entry.IsAnswer;
                 prev = entry;
-                b.Shown = Shorten(entry.Text);
+                b.Shown = ShownText(entry);
+                if (Drawn(entry)) {
+                    // A question in its own style (Story 6874): a fixed width, its height from
+                    // laying it out. Banner runs the full width.
+                    bool blnBanner = mQStyle.Kind == eQuestionKind.Banner;
+                    int wq = blnBanner ? Math.Max(80, intWidth - 2 * CNST_MARGIN) : Math.Min(intMaxBubble, 620);
+                    int xq = blnBanner ? CNST_MARGIN : intSide;
+                    b.CaptionAt = new Point(xq + 4, y);
+                    if (b.ShowCaption && !blnBanner) y += intCaptionH + 2;
+                    else if (!b.ShowCaption) y -= intGap / 2;
+                    int hq = QuestionLayout(null, new Rectangle(xq, y, wq, 0), entry);
+                    b.Box = new Rectangle(xq, y, wq, hq);
+                    y += hq + intGap;
+                    mlstBubbles.Add(b);
+                    continue;
+                }
                 Padding pad = Insets(entry.IsAnswer);
                 Size szText = TextRenderer.MeasureText(b.Shown, this.Font,
                     new Size(Math.Max(20, intMaxBubble - pad.Horizontal), Int32.MaxValue), flags);
@@ -312,6 +349,15 @@ namespace AgentDockStandalone {
                 bool blnHover = b == mHover;
                 string strCaption = blnAnswer ? "Agent" : "You";
 
+                if (Drawn(b.Entry)) {
+                    if (b.ShowCaption && mQStyle.Kind != eQuestionKind.Banner)
+                        TextRenderer.DrawText(g, strCaption, mfntCaption, new Point(b.CaptionAt.X, b.CaptionAt.Y + intDy), mTheme.Caption);
+                    QuestionLayout(g, rc, b.Entry);
+                    if (blnHover) using (GraphicsPath pathHover = Rounded(Rectangle.Inflate(rc, 2, 2), 10))
+                                  using (Pen penHover = new Pen(QuestionColor(), 2F)) g.DrawPath(penHover, pathHover);
+                    continue;
+                }
+
                 if (b.ShowCaption && !mStyle.HeaderBand) {
                     Size szCap = TextRenderer.MeasureText(strCaption, mfntCaption);
                     bool blnLeft = blnAnswer || mStyle.Flat || mStyle.Underline;
@@ -344,6 +390,271 @@ namespace AgentDockStandalone {
         }
 
         private int mintContentEnd;
+
+        // ------------------------------------------------------------ questions (Story 6874)
+
+        // Lays out a question in the current question style inside arc (its width; its height is
+        // what this returns) and, when ag is not null, paints it there. One routine for both, so
+        // the size laid out is always the size painted. Once you have answered, your pick is
+        // marked among the choices.
+        private const int CNST_Q_PAD  = 12;    // inside the card, around everything
+        private const int CNST_Q_GAP  = 6;     // between the question and its choices, and between choices
+        private const int CNST_Q_DOT  = 20;    // a choice's number circle
+
+        private int QuestionLayout(Graphics ag, Rectangle arc, cHistoryEntry aEntry) {
+            eQuestionKind k = mQStyle.Kind;
+            bool blnPaint = ag != null;
+            Color clrEdge = QuestionColor();
+            string strPicked = PickedFor(aEntry);
+            Color clrViewBack = mTheme.IsSystem ? SystemColors.Window : mTheme.InputBack;
+            Color clrFill, clrText;
+            switch (k) {
+                case eQuestionKind.Buttons: clrFill = clrViewBack; clrText = ForeColorFor(); break;
+                case eQuestionKind.Banner:  clrFill = Blend(clrViewBack, clrEdge, mTheme.IsDark ? 0.22 : 0.12); clrText = ForeColorFor(); break;
+                default:                    clrFill = mTheme.AnswerFill; clrText = mTheme.AnswerText; break;
+            }
+            Color clrSoft = Blend(clrText, clrFill, 0.38);      // descriptions and small print
+
+            // The box, painted first, under everything else (its height is already laid out).
+            if (blnPaint) PaintQuestionBox(ag, arc, k, clrFill, clrEdge);
+
+            int intLeft = arc.X + CNST_Q_PAD + (k == eQuestionKind.Callout ? 6 : 0);
+            if (k == eQuestionKind.Buttons) intLeft = arc.X + 2;
+            int intInner = Math.Max(40, arc.Right - CNST_Q_PAD - intLeft);
+            if (k == eQuestionKind.Buttons) intInner = Math.Max(40, arc.Width - 4);
+            int y = arc.Y + (k == eQuestionKind.Buttons ? 2 : CNST_Q_PAD);
+            bool blnCenter = k == eQuestionKind.Banner;
+
+            using (Font fntBold = new Font(this.Font, FontStyle.Bold))
+            using (Font fntSmallBold = new Font(mfntCaption, FontStyle.Bold)) {
+                for (int q = 0; q < aEntry.Questions.Count; q++) {
+                    cQuestionItem it = aEntry.Questions[q];
+                    if (q > 0) {
+                        // A thin rule between two questions.
+                        if (blnPaint) using (Pen pen = new Pen(Color.FromArgb(90, clrEdge))) ag.DrawLine(pen, intLeft, y + 4, intLeft + intInner, y + 4);
+                        y += 12;
+                    }
+                    // The title: "QUESTION" (and its header), in a band on a Card, beside a "?"
+                    // badge otherwise.
+                    string strTitle = it.Header.Length > 0 ? "QUESTION  \u00B7  " + it.Header.ToUpperInvariant() : "QUESTION";
+                    if (k == eQuestionKind.Card) {
+                        int intBand = fntSmallBold.Height + 10;
+                        if (q == 0) {
+                            if (blnPaint) {
+                                Region rgnOld = ag.Clip;
+                                using (GraphicsPath pathCard = Rounded(arc, 10)) {
+                                    ag.SetClip(pathCard, CombineMode.Intersect);
+                                    using (SolidBrush br = new SolidBrush(clrEdge)) ag.FillRectangle(br, arc.X, arc.Y, arc.Width, intBand);
+                                }
+                                ag.Clip = rgnOld;
+                                TextRenderer.DrawText(ag, "?  " + strTitle, fntSmallBold, new Rectangle(arc.X + CNST_Q_PAD, arc.Y, arc.Width - 2 * CNST_Q_PAD, intBand),
+                                    Contrast(clrEdge), TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis);
+                            }
+                            y = arc.Y + intBand + 10;
+                        } else {
+                            if (blnPaint) TextRenderer.DrawText(ag, strTitle, fntSmallBold, new Point(intLeft, y), clrEdge, TextFormatFlags.NoPrefix);
+                            y += fntSmallBold.Height + 4;
+                        }
+                    } else {
+                        int intBadge = fntSmallBold.Height + 6;
+                        Size szTitle = TextRenderer.MeasureText(strTitle, fntSmallBold);
+                        int xBadge = blnCenter ? arc.X + (arc.Width - intBadge - 6 - szTitle.Width) / 2 : intLeft;
+                        if (blnPaint) {
+                            Rectangle rcBadge = new Rectangle(xBadge, y, intBadge, intBadge);
+                            using (SolidBrush br = new SolidBrush(clrEdge)) ag.FillEllipse(br, rcBadge);
+                            TextRenderer.DrawText(ag, "?", fntSmallBold, rcBadge, Contrast(clrEdge),
+                                TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
+                            TextRenderer.DrawText(ag, strTitle, fntSmallBold, new Rectangle(xBadge + intBadge + 6, y, szTitle.Width + 4, intBadge),
+                                k == eQuestionKind.Buttons || k == eQuestionKind.Banner ? clrEdge : clrSoft,
+                                TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.NoPrefix);
+                        }
+                        y += intBadge + 6;
+                    }
+
+                    // The question itself, in bold.
+                    TextFormatFlags tffQ = TextFlags();
+                    if (blnCenter) tffQ = (tffQ & ~TextFormatFlags.Left) | TextFormatFlags.HorizontalCenter;
+                    Size szQ = TextRenderer.MeasureText(it.Text, fntBold, new Size(intInner, Int32.MaxValue), tffQ);
+                    if (blnPaint) TextRenderer.DrawText(ag, it.Text, fntBold, new Rectangle(intLeft, y, intInner, szQ.Height), clrText, tffQ);
+                    y += szQ.Height + CNST_Q_GAP + 2;
+
+                    if (it.Choices.Count == 0) continue;
+                    if (k == eQuestionKind.Banner) y = BannerChips(ag, it, arc, y, clrEdge, clrFill, strPicked);
+                    else y = ChoiceRows(ag, it, k, intLeft, intInner, y, clrFill, clrEdge, clrText, clrSoft, fntBold, strPicked);
+                }
+            }
+            return y - arc.Y + (k == eQuestionKind.Buttons ? 2 : CNST_Q_PAD - CNST_Q_GAP);
+        }
+
+        // The box behind a question: a card with an outline, a callout with its bar, a form's
+        // frame, the banner's band with rules above and below. Buttons has none.
+        private void PaintQuestionBox(Graphics ag, Rectangle arc, eQuestionKind ak, Color aclrFill, Color aclrEdge) {
+            switch (ak) {
+                case eQuestionKind.Card:
+                case eQuestionKind.Form:
+                    using (GraphicsPath path = Rounded(arc, ak == eQuestionKind.Card ? 10 : 6)) {
+                        if (ak == eQuestionKind.Card)
+                            for (int i = 2; i >= 1; i--)
+                                using (GraphicsPath shadow = (GraphicsPath)path.Clone())
+                                using (Matrix m = new Matrix()) {
+                                    m.Translate(i * 1.5F, i * 2F);
+                                    shadow.Transform(m);
+                                    using (SolidBrush brShadow = new SolidBrush(Color.FromArgb(mTheme.IsDark ? 70 : 30, Color.Black))) ag.FillPath(brShadow, shadow);
+                                }
+                        using (SolidBrush br = new SolidBrush(aclrFill)) ag.FillPath(br, path);
+                        using (Pen pen = new Pen(aclrEdge, ak == eQuestionKind.Card ? 1.5F : 1F)) ag.DrawPath(pen, path);
+                    }
+                    break;
+                case eQuestionKind.Callout:
+                    using (GraphicsPath path = Rounded(arc, 6)) {
+                        using (SolidBrush br = new SolidBrush(aclrFill)) ag.FillPath(br, path);
+                        Region rgnOld = ag.Clip;
+                        ag.SetClip(path, CombineMode.Intersect);
+                        using (SolidBrush brBar = new SolidBrush(aclrEdge)) ag.FillRectangle(brBar, arc.X, arc.Y, 6, arc.Height);
+                        ag.Clip = rgnOld;
+                    }
+                    break;
+                case eQuestionKind.Banner:
+                    using (SolidBrush br = new SolidBrush(aclrFill)) ag.FillRectangle(br, arc);
+                    using (Pen pen = new Pen(aclrEdge, 2F)) {
+                        ag.DrawLine(pen, arc.X, arc.Y, arc.Right, arc.Y);
+                        ag.DrawLine(pen, arc.X, arc.Bottom - 1, arc.Right, arc.Bottom - 1);
+                    }
+                    break;
+            }
+        }
+
+        // The question's color: the livelier of the theme's two outline colors, so a question
+        // stands out even where the answers' color is a quiet gray.
+        private Color QuestionColor() {
+            Color a = mTheme.AnswerEdge, p = mTheme.PromptEdge;
+            return Saturation(p) > Saturation(a) + 0.08 ? p : a;
+        }
+
+        private static double Saturation(Color c) {
+            int intMax = Math.Max(c.R, Math.Max(c.G, c.B)), intMin = Math.Min(c.R, Math.Min(c.G, c.B));
+            return intMax == 0 ? 0 : (intMax - intMin) / (double)intMax;
+        }
+
+        // Your answer to this question: the next entry's, when the next entry is your answer.
+        private string PickedFor(cHistoryEntry aEntry) {
+            int i = mlstEntries.IndexOf(aEntry);
+            if (i < 0 || i + 1 >= mlstEntries.Count) return null;
+            return mlstEntries[i + 1].Answer;
+        }
+
+        // Whether a choice is the one you picked (a line of the answer is its label).
+        private static bool IsPicked(cQuestionChoice ac, string astrPicked) {
+            if (String.IsNullOrEmpty(astrPicked) || ac.Label.Length == 0) return false;
+            foreach (string strLine in astrPicked.Split('\n'))
+                if (String.Equals(strLine.Trim(), ac.Label, StringComparison.OrdinalIgnoreCase)) return true;
+            return false;
+        }
+
+        // The choices one under another: a marker (a numbered circle, a number, an option
+        // button) then the label in bold with its description under it. Card puts each choice in
+        // its own box, Buttons makes each a rounded button. Your pick is filled in and checked.
+        private int ChoiceRows(Graphics ag, cQuestionItem ait, eQuestionKind ak, int aintLeft, int aintInner, int y,
+                               Color aclrFill, Color aclrEdge, Color aclrText, Color aclrSoft, Font afntBold, string astrPicked) {
+            bool blnPaint = ag != null;
+            bool blnBoxed = ak == eQuestionKind.Card || ak == eQuestionKind.Buttons;
+            int intRowPad = blnBoxed ? 7 : 2;
+            int intMark = ak == eQuestionKind.Form ? 16 : CNST_Q_DOT;
+            for (int i = 0; i < ait.Choices.Count; i++) {
+                cQuestionChoice c = ait.Choices[i];
+                bool blnPicked = IsPicked(c, astrPicked);
+                int intTextX = aintLeft + intRowPad + intMark + 10;
+                int intTextW = Math.Max(20, aintLeft + aintInner - intRowPad - intTextX);
+                Size szLabel = TextRenderer.MeasureText(c.Label, afntBold, new Size(intTextW, Int32.MaxValue), TextFlags());
+                Size szDesc = c.Description.Length == 0 ? Size.Empty
+                    : TextRenderer.MeasureText(c.Description, this.Font, new Size(intTextW, Int32.MaxValue), TextFlags());
+                int intTextH = szLabel.Height + (szDesc.Height > 0 ? szDesc.Height + 1 : 0);
+                int intRowH = Math.Max(intMark, intTextH) + 2 * intRowPad;
+                if (blnPaint) {
+                    Rectangle rcRow = new Rectangle(aintLeft, y, aintInner, intRowH);
+                    double dblTint = blnPicked ? (mTheme.IsDark ? 0.40 : 0.28) : (mTheme.IsDark ? 0.17 : 0.09);
+                    if (ak == eQuestionKind.Card) {
+                        using (GraphicsPath p = Rounded(rcRow, 6))
+                        using (SolidBrush br = new SolidBrush(Blend(aclrFill, aclrEdge, dblTint)))
+                        using (Pen pen = new Pen(blnPicked ? aclrEdge : Color.FromArgb(110, aclrEdge), blnPicked ? 2F : 1F)) { ag.FillPath(br, p); ag.DrawPath(pen, p); }
+                    } else if (ak == eQuestionKind.Buttons) {
+                        using (GraphicsPath p = Rounded(rcRow, Math.Min(intRowH / 2, 14)))
+                        using (SolidBrush br = new SolidBrush(Blend(aclrFill, aclrEdge, dblTint)))
+                        using (Pen pen = new Pen(aclrEdge, blnPicked ? 2.5F : 1.5F)) { ag.FillPath(br, p); ag.DrawPath(pen, p); }
+                    }
+                    int yMark = y + intRowPad + Math.Max(0, (Math.Min(intTextH, szLabel.Height + 4) - intMark) / 2);
+                    Rectangle rcMark = new Rectangle(aintLeft + intRowPad + 2, yMark, intMark, intMark);
+                    string strNum = blnPicked ? CNST_CHECK : (i + 1).ToString();
+                    TextFormatFlags tffMark = TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix;
+                    switch (ak) {
+                        case eQuestionKind.Card:
+                            using (SolidBrush br = new SolidBrush(aclrEdge)) ag.FillEllipse(br, rcMark);
+                            TextRenderer.DrawText(ag, strNum, mfntCaption, rcMark, Contrast(aclrEdge), tffMark);
+                            break;
+                        case eQuestionKind.Buttons:
+                            if (blnPicked) using (SolidBrush br = new SolidBrush(aclrEdge)) ag.FillEllipse(br, rcMark);
+                            using (Pen pen = new Pen(aclrEdge, 1.5F)) ag.DrawEllipse(pen, rcMark);
+                            TextRenderer.DrawText(ag, strNum, mfntCaption, rcMark, blnPicked ? Contrast(aclrEdge) : aclrEdge, tffMark);
+                            break;
+                        case eQuestionKind.Callout:
+                            TextRenderer.DrawText(ag, blnPicked ? CNST_CHECK : strNum + ".", afntBold, new Rectangle(rcMark.X, y + intRowPad, intMark + 6, szLabel.Height),
+                                aclrEdge, TextFormatFlags.Left | TextFormatFlags.Top | TextFormatFlags.NoPrefix);
+                            break;
+                        case eQuestionKind.Form:
+                            using (SolidBrush br = new SolidBrush(Blend(aclrFill, Color.White, mTheme.IsDark ? 0.08 : 0.6))) ag.FillEllipse(br, rcMark);
+                            using (Pen pen = new Pen(aclrEdge, 1.5F)) ag.DrawEllipse(pen, rcMark);
+                            if (blnPicked) using (SolidBrush brDot = new SolidBrush(aclrEdge)) ag.FillEllipse(brDot, Rectangle.Inflate(rcMark, -4, -4));
+                            break;
+                    }
+                    TextRenderer.DrawText(ag, c.Label, afntBold, new Rectangle(intTextX, y + intRowPad, intTextW, szLabel.Height), aclrText, TextFlags());
+                    if (szDesc.Height > 0)
+                        TextRenderer.DrawText(ag, c.Description, this.Font,
+                            new Rectangle(intTextX, y + intRowPad + szLabel.Height + 1, intTextW, szDesc.Height), aclrSoft, TextFlags());
+                }
+                y += intRowH + (blnBoxed ? CNST_Q_GAP : 3);
+            }
+            return y;
+        }
+
+        // Banner: the choices as numbered chips in rows, centered, wrapping when they do not fit.
+        // Descriptions are left out (the Text style or a Popup shows them). Once answered, your
+        // pick is solid and checked and the others step back.
+        private int BannerChips(Graphics ag, cQuestionItem ait, Rectangle arc, int y, Color aclrEdge, Color aclrFill, string astrPicked) {
+            int intMaxW = Math.Max(40, arc.Width - 2 * CNST_Q_PAD);
+            List<Size> lstSizes = new List<Size>();
+            List<string> lstText = new List<string>();
+            for (int i = 0; i < ait.Choices.Count; i++) {
+                string s = (IsPicked(ait.Choices[i], astrPicked) ? CNST_CHECK : (i + 1).ToString()) + "  " + ait.Choices[i].Label;
+                lstText.Add(s);
+                Size sz = TextRenderer.MeasureText(s, this.Font);
+                lstSizes.Add(new Size(Math.Min(intMaxW, sz.Width + 24), sz.Height + 10));
+            }
+            int intAt = 0;
+            while (intAt < lstSizes.Count) {
+                int intRowW = 0, intEnd = intAt, intRowH = 0;
+                while (intEnd < lstSizes.Count && (intEnd == intAt || intRowW + 8 + lstSizes[intEnd].Width <= intMaxW)) {
+                    intRowW += (intEnd == intAt ? 0 : 8) + lstSizes[intEnd].Width;
+                    intRowH = Math.Max(intRowH, lstSizes[intEnd].Height);
+                    intEnd++;
+                }
+                if (ag != null) {
+                    int x = arc.X + (arc.Width - intRowW) / 2;
+                    for (int i = intAt; i < intEnd; i++) {
+                        Rectangle rcChip = new Rectangle(x, y, lstSizes[i].Width, intRowH);
+                        bool blnSolid = astrPicked == null || IsPicked(ait.Choices[i], astrPicked);
+                        Color clrChip = blnSolid ? aclrEdge : Blend(aclrFill, aclrEdge, 0.30);
+                        using (GraphicsPath p = Rounded(rcChip, intRowH / 2))
+                        using (SolidBrush br = new SolidBrush(clrChip)) ag.FillPath(br, p);
+                        TextRenderer.DrawText(ag, lstText[i], this.Font, rcChip, Contrast(clrChip),
+                            TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis);
+                        x += lstSizes[i].Width + 8;
+                    }
+                }
+                y += intRowH + 8;
+                intAt = intEnd;
+            }
+            return y;
+        }
 
         // "Agent is working" in a small pill at the left, under the last message.
         private void PaintWorking(Graphics g, int y) {

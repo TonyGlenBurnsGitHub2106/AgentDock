@@ -319,50 +319,76 @@ namespace AgentDockStandalone {
 
         // A question as it shows in the conversation (Story 6873): a first line saying it is a
         // question for you, then each question with its numbered choices under it.
-        public static string QuestionText(string astrQuestion, List<string> alstChoices) {
-            StringBuilder sb = new StringBuilder();
-            sb.Append("Question for you:\n").Append((astrQuestion ?? "").Trim());
-            if (alstChoices != null) {
-                for (int i = 0; i < alstChoices.Count; i++) sb.Append("\n  ").Append(i + 1).Append(". ").Append(alstChoices[i]);
+        // The entry for a question (Story 6874): its parts for the question styles, and the same as
+        // plain text for Copy, Reply, Popup and the Text style.
+        public static cHistoryEntry QuestionEntry(List<cQuestionItem> alstItems) {
+            if (alstItems == null || alstItems.Count == 0) {
+                cQuestionItem it = new cQuestionItem();
+                it.Text = "(The question is in the terminal.)";
+                alstItems = new List<cQuestionItem>();
+                alstItems.Add(it);
             }
-            return sb.ToString();
+            List<string> lstParts = new List<string>();
+            foreach (cQuestionItem it in alstItems) {
+                StringBuilder sb = new StringBuilder();
+                sb.Append("Question for you:\n").Append(it.Text.Trim());
+                for (int i = 0; i < it.Choices.Count; i++) {
+                    cQuestionChoice c = it.Choices[i];
+                    sb.Append("\n  ").Append(i + 1).Append(". ").Append(c.Label);
+                    if (c.Description.Length > 0) sb.Append(": ").Append(c.Description);
+                }
+                lstParts.Add(sb.ToString());
+            }
+            cHistoryEntry e = new cHistoryEntry(String.Join("\n\n", lstParts.ToArray()), true);
+            e.Questions = alstItems;
+            return e;
         }
 
-        private static string ClaudeQuestion(Dictionary<string, object> ablock) {
+        // The entry for your answer: astrAnswer alone, or null when it is not known.
+        public static cHistoryEntry AnswerEntry(string astrAnswer) {
+            string s = (astrAnswer ?? "").Trim();
+            cHistoryEntry e = new cHistoryEntry(s.Length == 0 ? "Answered in the terminal." : "My answer: " + s, false);
+            e.Answer = s.Length == 0 ? "Answered in the terminal" : s;
+            return e;
+        }
+
+        private static cHistoryEntry ClaudeQuestion(Dictionary<string, object> ablock) {
             Dictionary<string, object> input = ablock.ContainsKey("input") ? ablock["input"] as Dictionary<string, object> : null;
             object[] qs = input != null && input.ContainsKey("questions") ? input["questions"] as object[] : null;
-            if (qs == null) return "Question for you (see the terminal).";
-            List<string> lstParts = new List<string>();
-            foreach (object oq in qs) {
-                Dictionary<string, object> q = oq as Dictionary<string, object>;
-                if (q == null) continue;
-                List<string> lstChoices = new List<string>();
-                object[] opts = q.ContainsKey("options") ? q["options"] as object[] : null;
-                if (opts != null) {
-                    foreach (object oo in opts) {
-                        Dictionary<string, object> opt = oo as Dictionary<string, object>;
-                        if (opt == null) continue;
-                        string strLabel = Str(opt, "label") ?? "";
-                        string strDesc  = Str(opt, "description");
-                        lstChoices.Add(String.IsNullOrEmpty(strDesc) ? strLabel : strLabel + ": " + strDesc);
+            List<cQuestionItem> lst = new List<cQuestionItem>();
+            if (qs != null) {
+                foreach (object oq in qs) {
+                    Dictionary<string, object> q = oq as Dictionary<string, object>;
+                    if (q == null) continue;
+                    cQuestionItem it = new cQuestionItem();
+                    it.Text   = Str(q, "question") ?? "";
+                    it.Header = Str(q, "header") ?? "";
+                    object[] opts = q.ContainsKey("options") ? q["options"] as object[] : null;
+                    if (opts != null) {
+                        foreach (object oo in opts) {
+                            Dictionary<string, object> opt = oo as Dictionary<string, object>;
+                            if (opt != null) it.Choices.Add(new cQuestionChoice(Str(opt, "label"), Str(opt, "description")));
+                        }
                     }
+                    lst.Add(it);
                 }
-                lstParts.Add(QuestionText(Str(q, "question"), lstChoices));
             }
-            return lstParts.Count == 0 ? "Question for you (see the terminal)." : String.Join("\n\n", lstParts.ToArray());
+            return QuestionEntry(lst);
         }
 
         private static readonly Regex RX_CLAUDE_ANSWER = new Regex("\"((?:[^\"\\\\]|\\\\.)*)\"=\"((?:[^\"\\\\]|\\\\.)*)\"");
 
         // Your answer, from the tool result's text: each "Q"="A" pair's answer, one per line.
         // Anything else (you declined, or the tool failed) is shown as it came, first line only.
-        private static string ClaudeAnswer(string astrResult) {
+        private static cHistoryEntry ClaudeAnswer(string astrResult) {
             string s = astrResult ?? "";
             List<string> lst = new List<string>();
             foreach (Match m in RX_CLAUDE_ANSWER.Matches(s)) lst.Add(m.Groups[2].Value.Replace("\\\"", "\""));
-            if (lst.Count > 0) return "My answer: " + String.Join("\n", lst.ToArray());
+            if (lst.Count > 0) return AnswerEntry(String.Join("\n", lst.ToArray()));
             string strFirst = s.Trim().Split('\n')[0].Trim();
-            return strFirst.Length == 0 ? "Answered in the terminal." : "Answered in the terminal: " + strFirst;
+            cHistoryEntry e = AnswerEntry(null);
+            if (strFirst.Length > 0) { e.Text = "Answered in the terminal: " + strFirst; e.Answer = strFirst; }
+            return e;
         }
 
         // The text of a tool_result block's content: a string, or text blocks.
@@ -467,8 +493,8 @@ namespace AgentDockStandalone {
                         if (strLine.IndexOf("\"tool_result\"", StringComparison.Ordinal) >= 0) {
                             // Your answer to a question it asked (Story 6873). Other tools' output is skipped.
                             if (!ablnAnswersOnly && setAsk.Count > 0) {
-                                string strAnswer = AnswerIn(js, strLine, setAsk);
-                                if (strAnswer != null) { lst.Add(new cHistoryEntry(strAnswer, false)); strLastMsgId = null; }
+                                cHistoryEntry entAnswer = AnswerIn(js, strLine, setAsk);
+                                if (entAnswer != null) { lst.Add(entAnswer); strLastMsgId = null; }
                             }
                             continue;
                         }
@@ -487,7 +513,7 @@ namespace AgentDockStandalone {
                                 foreach (Dictionary<string, object> b in lstAsk) {
                                     string strAskId = Str(b, "id");
                                     if (strAskId != null) setAsk.Add(strAskId);
-                                    lst.Add(new cHistoryEntry(ClaudeQuestion(b), true));
+                                    lst.Add(ClaudeQuestion(b));
                                 }
                                 strLastMsgId = null;
                             }
@@ -523,7 +549,7 @@ namespace AgentDockStandalone {
 
         // Your answer in a tool-result line, when the result is for one of the questions in
         // asetAsk, else null.
-        private static string AnswerIn(JavaScriptSerializer ajs, string astrLine, HashSet<string> asetAsk) {
+        private static cHistoryEntry AnswerIn(JavaScriptSerializer ajs, string astrLine, HashSet<string> asetAsk) {
             bool blnMention = false;
             foreach (string strId in asetAsk) if (astrLine.IndexOf(strId, StringComparison.Ordinal) >= 0) { blnMention = true; break; }
             if (!blnMention) return null;
