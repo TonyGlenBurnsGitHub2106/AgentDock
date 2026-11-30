@@ -491,6 +491,10 @@ namespace AgentDockStandalone {
                         // "queued_command" attachment, not a user message (Story 6846, Tony: "when
                         // I speak while you are talking, the words I said are never making it to
                         // the output window"). Shown as your prompt, where it reached the agent.
+                        // Newer Claude Code also writes "api-request" lines that hold a copy of the
+                        // whole conversation so far. Read, they repeated your answers further down
+                        // (Story 6886), and they are huge, so they are skipped first.
+                        if (strLine.StartsWith("{\"type\":\"api-request", StringComparison.Ordinal)) continue;
                         if (!ablnAnswersOnly && strLine.IndexOf("\"queued_command\"", StringComparison.Ordinal) >= 0) {
                             string strQueued = QueuedPrompt(js, strLine);
                             if (strQueued != null) { lst.Add(new cHistoryEntry(strQueued, false)); strLastMsgId = null; }
@@ -564,6 +568,7 @@ namespace AgentDockStandalone {
             Dictionary<string, object> row;
             try { row = ajs.DeserializeObject(astrLine) as Dictionary<string, object>; } catch (Exception) { return null; }
             if (row == null || (row.ContainsKey("isSidechain") && true.Equals(row["isSidechain"]))) return null;
+            if (!"user".Equals(Str(row, "type"))) return null;   // only the real result line, never a copy
             Dictionary<string, object> msg = row.ContainsKey("message") ? row["message"] as Dictionary<string, object> : null;
             object[] blocks = msg != null && msg.ContainsKey("content") ? msg["content"] as object[] : null;
             if (blocks == null) return null;

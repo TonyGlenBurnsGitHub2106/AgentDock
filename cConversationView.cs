@@ -160,11 +160,9 @@ namespace AgentDockStandalone {
             List<cHistoryEntry> lst = alstEntries ?? new List<cHistoryEntry>();
             if (ablnToBottom) mblnPinned = true;
             if (!ablnToBottom && SameAs(lst)) return;
-            // Your own new message always brings the view to the bottom, even when you had
-            // scrolled up to read (Story 6886, Tony: "the conversation should always go to the
-            // bottom, but my comments are not").
-            for (int i = lst.Count - 1; i >= 0 && i >= lst.Count - 4 && !mblnPinned; i--)
-                if (!lst[i].IsAnswer && !HasEntry(lst[i])) mblnPinned = true;
+            // Anything new brings the view to the bottom, even when you had scrolled up to read
+            // (Story 6886, Tony: "In run conversation, everything is supposed to go to the bottom").
+            mblnPinned = true;
             mlstEntries = lst;
             mastrScreen = null;
             mstrMessage = lst.Count == 0 ? "No conversation yet." : "";
@@ -173,13 +171,6 @@ namespace AgentDockStandalone {
 
         // True while the view follows the newest message (see SetEntries).
         private bool mblnPinned = true;
-
-        // Whether the view already shows this message (same speaker and text).
-        private bool HasEntry(cHistoryEntry ae) {
-            foreach (cHistoryEntry e in mlstEntries)
-                if (e.IsAnswer == ae.IsAnswer && e.Text == ae.Text) return true;
-            return false;
-        }
 
         private bool SameAs(List<cHistoryEntry> alst) {
             if (alst.Count != mlstEntries.Count) return false;

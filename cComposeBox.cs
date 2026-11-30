@@ -727,6 +727,9 @@ namespace AgentDockStandalone {
             if (mfncTarget() == apane && mlstLiveRaw != null) vwLive.SetEntries(Shown(mlstLiveRaw), true);
         }
 
+        private string   mstrQuestionSeen;     // the waiting question last seen at the end, and when
+        private DateTime mdtQuestionSeen;
+
         private List<cHistoryEntry> WithPending(fAgentAbsorbedTerminal apane, List<cHistoryEntry> alstRaw, List<cHistoryEntry> alstShown) {
             if (mlstPending.Count == 0 || apane == null) return alstShown;
             List<cHistoryEntry> lstOut = alstShown;
@@ -736,10 +739,18 @@ namespace AgentDockStandalone {
                 if (p.Hwnd != apane.AbsorbedHwnd) continue;
                 if (PromptsLike(alstRaw, p.Key) > p.SeenBefore) mlstPending.RemoveAt(i);   // the record has it now
             }
+            // A question waiting at the end stays the last thing shown (Story 6886): what you sent
+            // before it appeared goes above it. Claude Code records a message sent while it works
+            // only later, so until then such a message would sit under the question and hide it.
+            cHistoryEntry entLast = alstShown.Count > 0 ? alstShown[alstShown.Count - 1] : null;
+            bool blnQuestionLast = entLast != null && entLast.Questions != null;
+            if (blnQuestionLast && entLast.Text != mstrQuestionSeen) { mstrQuestionSeen = entLast.Text; mdtQuestionSeen = DateTime.Now; }
+            int intBefore = 0;
             foreach (cPending p in mlstPending) {
                 if (p.Hwnd != apane.AbsorbedHwnd) continue;
                 if (lstOut == alstShown) lstOut = new List<cHistoryEntry>(alstShown);
-                lstOut.Add(new cHistoryEntry(p.Text, false));
+                if (blnQuestionLast && p.At < mdtQuestionSeen) lstOut.Insert(alstShown.Count - 1 + intBefore++, new cHistoryEntry(p.Text, false));
+                else lstOut.Add(new cHistoryEntry(p.Text, false));
             }
             return lstOut;
         }
