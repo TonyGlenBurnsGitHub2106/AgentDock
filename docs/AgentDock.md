@@ -204,7 +204,9 @@ to the end).
   with a check mark. Once you have answered, your pick is marked among the choices too. While the
   question waits it stays in the conversation in its style, with a note under it: pick with the
   arrows and Enter while the box is empty (they go to the terminal, and the choice its cursor is
-  on gets a ring), or type your answer in the box and press Enter.
+  on gets a ring), or type your answer in the box and press Enter. A Copilot question can be a
+  small form with several parts: each part shows as its own question, a yes or no part shows Yes
+  and No as its choices, and a part where you may pick several is marked as such.
 - **Question styles**: Settings -> Palette has a **Questions** list beside Bubbles. **Card** (the
   default) puts the question in a card with a Question band across its top and each choice in its
   own numbered box. **Buttons** makes each choice a rounded button. **Callout** is a box with a bar

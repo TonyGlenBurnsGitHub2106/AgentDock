@@ -220,6 +220,7 @@ namespace AgentDockStandalone {
                             || strType.EndsWith(".abort") || strType == "session.error") return 0;
                         if (strType == "assistant.turn_end") { blnSawTurnEnd = true; continue; }
                         if (strType == "user.message" || strType == "assistant.turn_start" || strType == "assistant.message"
+                            || strType == "human_response.recorded"
                             || strType.StartsWith("tool.") || strType.StartsWith("subagent.")
                             || strType == "session.compaction_start") return 1;
                         continue;
@@ -280,6 +281,9 @@ namespace AgentDockStandalone {
             if (strType == null) return null;
             bool blnStart = strType == "tool.execution_start", blnDone = strType == "tool.execution_complete";
             string strKind = InputEventKind(strType);
+            // Your answer to an ask_user form (Story 6886, a real record from work): its own event,
+            // between the tool's start and its completion.
+            if (strType == "human_response.recorded") return HumanResponse(ajs, astrLine, asetAsk, ablnAnswersOnly);
             if (!blnStart && !blnDone && strKind == null) return null;
             if (blnStart) {
                 Match m = RX_TOOL_NAME.Match(astrLine);
@@ -297,15 +301,137 @@ namespace AgentDockStandalone {
                 string strId = data.ContainsKey("toolCallId") ? data["toolCallId"] as string : null;
                 if (strId != null) asetAsk.Add(strId);
                 Dictionary<string, object> args = ArgsOf(ajs, data);
-                List<cQuestionItem> lstItems = new List<cQuestionItem>();
-                lstItems.Add(QuestionOf(args ?? data));
+                List<cQuestionItem> lstItems = SchemaQuestions(args);
+                if (lstItems == null) {
+                    lstItems = new List<cQuestionItem>();
+                    lstItems.Add(QuestionOf(args ?? data));
+                }
                 return cAgentHistory.QuestionEntry(lstItems);
             }
             if (ablnAnswersOnly) return null;
             object oResult = data.ContainsKey("result") ? data["result"] : (data.ContainsKey("response") ? data["response"] : null);
             string strAnswer = TextOf(oResult);
             if (String.IsNullOrEmpty(strAnswer)) strAnswer = TextOf(data.ContainsKey("answer") ? data["answer"] : null);
+            if (strAnswer != null && strAnswer.StartsWith(CNST_RESPONDED, StringComparison.OrdinalIgnoreCase))
+                strAnswer = strAnswer.Substring(CNST_RESPONDED.Length).Trim();
             return cAgentHistory.AnswerEntry(strAnswer);
+        }
+
+        private const string CNST_RESPONDED = "User responded:";
+
+        // Copilot's ask_user arguments are a form (Story 6886, from a real record Rex captured at
+        // work, 2026-11-30): {message, requestedSchema: {properties: {<field>: {...}}}}. Each
+        // field is one question. Its choices: enum (strings), oneOf / anyOf ({const, title}),
+        // type array with items.enum or items.anyOf (pick several), boolean (yes or no). A field
+        // with none of those is free text. Key order inside a field varies, so it is read by name.
+        // Null when the arguments are not a form.
+        private static List<cQuestionItem> SchemaQuestions(Dictionary<string, object> aargs) {
+            Dictionary<string, object> props = PropsOf(aargs);
+            if (props == null || props.Count == 0) return null;
+            string strMessage = aargs.ContainsKey("message") ? aargs["message"] as string : null;
+            List<cQuestionItem> lst = new List<cQuestionItem>();
+            foreach (KeyValuePair<string, object> kv in props) {
+                Dictionary<string, object> p = kv.Value as Dictionary<string, object>;
+                if (p == null) continue;
+                string strTitle = SchemaStr(p, "title"), strDesc = SchemaStr(p, "description");
+                cQuestionItem it = new cQuestionItem();
+                if (lst.Count == 0 && !String.IsNullOrEmpty(strMessage)) {
+                    it.Text = strMessage;
+                    it.Header = strTitle ?? "";
+                } else {
+                    it.Text = strTitle ?? strDesc ?? kv.Key;
+                }
+                string strType = SchemaStr(p, "type");
+                Dictionary<string, object> items = p.ContainsKey("items") ? p["items"] as Dictionary<string, object> : null;
+                if (strType == "array" && items != null) {
+                    it.Multi = true;
+                    AddSchemaChoices(it, items);
+                } else if (strType == "boolean") {
+                    it.Choices.Add(new cQuestionChoice("Yes", null));
+                    it.Choices.Add(new cQuestionChoice("No", null));
+                } else {
+                    AddSchemaChoices(it, p);
+                }
+                lst.Add(it);
+            }
+            return lst.Count == 0 ? null : lst;
+        }
+
+        private static Dictionary<string, object> PropsOf(Dictionary<string, object> aargs) {
+            if (aargs == null || !aargs.ContainsKey("requestedSchema")) return null;
+            Dictionary<string, object> schema = aargs["requestedSchema"] as Dictionary<string, object>;
+            return schema != null && schema.ContainsKey("properties") ? schema["properties"] as Dictionary<string, object> : null;
+        }
+
+        private static string SchemaStr(Dictionary<string, object> ad, string astrKey) {
+            string s = ad.ContainsKey(astrKey) ? ad[astrKey] as string : null;
+            return String.IsNullOrEmpty(s) ? null : s;
+        }
+
+        // enum strings, or oneOf / anyOf entries labeled by their title (their const when untitled).
+        private static void AddSchemaChoices(cQuestionItem ait, Dictionary<string, object> ad) {
+            object[] a = ad.ContainsKey("enum") ? ad["enum"] as object[] : null;
+            if (a != null) {
+                foreach (object o in a) { string s = Convert.ToString(o); if (!String.IsNullOrEmpty(s)) ait.Choices.Add(new cQuestionChoice(s, null)); }
+                return;
+            }
+            foreach (string strKey in new string[] { "oneOf", "anyOf" }) {
+                a = ad.ContainsKey(strKey) ? ad[strKey] as object[] : null;
+                if (a == null) continue;
+                foreach (object o in a) {
+                    Dictionary<string, object> d = o as Dictionary<string, object>;
+                    if (d == null) continue;
+                    string s = SchemaStr(d, "title") ?? Convert.ToString(d.ContainsKey("const") ? d["const"] : null);
+                    if (!String.IsNullOrEmpty(s)) ait.Choices.Add(new cQuestionChoice(s, SchemaStr(d, "description")));
+                }
+                return;
+            }
+        }
+
+        // human_response.recorded: data.response.content holds your answer keyed by field name.
+        // A oneOf / anyOf value is its const, shown by its title so the choice is marked; several
+        // picks are joined with commas, one line per field. The tool's completion that follows
+        // says the same thing, so its call id is dropped to keep the answer from showing twice.
+        private static cHistoryEntry HumanResponse(JavaScriptSerializer ajs, string astrLine, HashSet<string> asetAsk, bool ablnAnswersOnly) {
+            Dictionary<string, object> row;
+            try { row = ajs.DeserializeObject(astrLine) as Dictionary<string, object>; } catch (Exception) { return null; }
+            Dictionary<string, object> data = row != null && row.ContainsKey("data") ? row["data"] as Dictionary<string, object> : null;
+            if (data == null) return null;
+            string strId = data.ContainsKey("toolCallId") ? data["toolCallId"] as string : null;
+            if (strId != null) asetAsk.Remove(strId);
+            if (ablnAnswersOnly) return null;
+            Dictionary<string, object> resp = data.ContainsKey("response") ? data["response"] as Dictionary<string, object> : null;
+            Dictionary<string, object> content = resp != null && resp.ContainsKey("content") ? resp["content"] as Dictionary<string, object> : null;
+            if (content == null) return cAgentHistory.AnswerEntry(TextOf(resp));
+            Dictionary<string, object> props = PropsOf(resp);
+            List<string> lst = new List<string>();
+            foreach (KeyValuePair<string, object> kv in content) {
+                Dictionary<string, object> p = props != null && props.ContainsKey(kv.Key) ? props[kv.Key] as Dictionary<string, object> : null;
+                Dictionary<string, object> items = p != null && p.ContainsKey("items") ? p["items"] as Dictionary<string, object> : null;
+                object[] a = kv.Value as object[];
+                List<string> lstVals = new List<string>();
+                if (a != null) { foreach (object o in a) lstVals.Add(TitleOf(items ?? p, o)); }
+                else if (kv.Value is bool) lstVals.Add((bool)kv.Value ? "Yes" : "No");
+                else lstVals.Add(TitleOf(p, kv.Value));
+                string s = String.Join(", ", lstVals.ToArray()).Trim();
+                if (s.Length > 0) lst.Add(s);
+            }
+            return cAgentHistory.AnswerEntry(String.Join("\n", lst.ToArray()));
+        }
+
+        private static string TitleOf(Dictionary<string, object> ap, object aoValue) {
+            string strValue = Convert.ToString(aoValue);
+            if (ap == null) return strValue;
+            foreach (string strKey in new string[] { "oneOf", "anyOf" }) {
+                object[] a = ap.ContainsKey(strKey) ? ap[strKey] as object[] : null;
+                if (a == null) continue;
+                foreach (object o in a) {
+                    Dictionary<string, object> d = o as Dictionary<string, object>;
+                    if (d != null && d.ContainsKey("const") && Convert.ToString(d["const"]) == strValue)
+                        return SchemaStr(d, "title") ?? strValue;
+                }
+            }
+            return strValue;
         }
 
         private static Dictionary<string, object> ArgsOf(JavaScriptSerializer ajs, Dictionary<string, object> adata) {
