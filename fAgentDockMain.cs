@@ -346,7 +346,9 @@ namespace AgentDockStandalone {
             } else if (mblnInitialAbsorb) {
                 AbsorbAllRunning();
                 RestoreLastPane();
+                RestoreDrafts();
             }
+            StartDraftWatch();
             // Restarted as administrator to open an admin pane (Story 6817): open it now.
             if (Program.SpawnAdminOnStart && IsRunningElevated()) {
                 SpawnPane(true);
@@ -837,6 +839,95 @@ namespace AgentDockStandalone {
                 t.Interval = intMs;
                 t.Tick += delegate { t.Stop(); t.Dispose(); RestoreLastPaneNow(); };
                 t.Start();
+            }
+        }
+
+        // ------------------------------------------------------------------- Unsent text
+        // What is typed in the compose box and in each conversation pane, not yet sent, survives
+        // an update or restart (Story 6913, 2026-12-01: an update ran while a long reply was being
+        // typed, and the reply was lost). It is written to config\drafts.txt every couple of
+        // seconds when it changed and again as the dock hands its panes over, and the new dock
+        // puts it back. Only a dock that takes panes back in (an update or restart) reads it, and
+        // only a file written in the last 10 minutes. One line per box: "dock" or the pane's
+        // terminal handle, a bar, then the text in Base64.
+        private const string CNST_DRAFTS = "drafts.txt";
+        private string mstrDraftsWritten = "";
+        private Dictionary<string, string> mdicDraftsToRestore;
+
+        private void StartDraftWatch() {
+            Timer t = new Timer();
+            t.Interval = 2000;
+            t.Tick += delegate { SaveDrafts(); };
+            t.Start();
+        }
+
+        private List<cComposeBox> AllComposeBoxes() {
+            List<cComposeBox> lst = new List<cComposeBox>();
+            if (mCompose != null) lst.Add(mCompose);
+            if (mGrid != null) lst.AddRange(mGrid.Cards);
+            return lst;
+        }
+
+        private void SaveDrafts() {
+            try {
+                if (String.IsNullOrEmpty(cDockSettings.ConfigFolder) || this.IsDisposed) return;
+                // Not while drafts from the last dock wait to go back: they would be written over.
+                if (mdicDraftsToRestore != null && mdicDraftsToRestore.Count > 0) return;
+                List<string> lst = new List<string>();
+                foreach (cComposeBox box in AllComposeBoxes()) {
+                    string strText = box.Draft;
+                    if (String.IsNullOrEmpty(strText) || strText.Trim().Length == 0) continue;
+                    string strKey = box == mCompose ? "dock" : box.OwnPaneHwnd.ToInt64().ToString();
+                    lst.Add(strKey + "|" + Convert.ToBase64String(Encoding.UTF8.GetBytes(strText)));
+                }
+                string strAll = String.Join("\r\n", lst.ToArray());
+                if (strAll == mstrDraftsWritten) return;
+                File.WriteAllText(Path.Combine(cDockSettings.ConfigFolder, CNST_DRAFTS), strAll);
+                mstrDraftsWritten = strAll;
+            } catch (Exception) { }
+        }
+
+        // Read the last dock's drafts, then put them back now and again as conversation panes
+        // appear (they are built a moment after the terminals are taken in).
+        private void RestoreDrafts() {
+            mdicDraftsToRestore = new Dictionary<string, string>();
+            try {
+                if (String.IsNullOrEmpty(cDockSettings.ConfigFolder)) return;
+                string strFile = Path.Combine(cDockSettings.ConfigFolder, CNST_DRAFTS);
+                if (!File.Exists(strFile) || (DateTime.Now - File.GetLastWriteTime(strFile)).TotalMinutes > 10) return;
+                foreach (string strLine in File.ReadAllLines(strFile)) {
+                    int intBar = strLine.IndexOf('|');
+                    if (intBar <= 0) continue;
+                    try {
+                        mdicDraftsToRestore[strLine.Substring(0, intBar)] =
+                            Encoding.UTF8.GetString(Convert.FromBase64String(strLine.Substring(intBar + 1).Trim()));
+                    } catch (FormatException) { }
+                }
+            } catch (Exception) { }
+            if (mdicDraftsToRestore.Count == 0) return;
+            RestoreDraftsNow();
+            foreach (int intMs in new int[] { 1000, 2500, 5000 }) {
+                Timer t = new Timer();
+                t.Interval = intMs;
+                int intLast = intMs;
+                t.Tick += delegate {
+                    t.Stop(); t.Dispose();
+                    RestoreDraftsNow();
+                    if (intLast == 5000) mdicDraftsToRestore.Clear();   // whatever is left had no pane to go to
+                };
+                t.Start();
+            }
+        }
+
+        private void RestoreDraftsNow() {
+            if (mdicDraftsToRestore == null || mdicDraftsToRestore.Count == 0 || this.IsDisposed) return;
+            foreach (cComposeBox box in AllComposeBoxes()) {
+                string strKey = box == mCompose ? "dock" : box.OwnPaneHwnd.ToInt64().ToString();
+                string strText;
+                if (!mdicDraftsToRestore.TryGetValue(strKey, out strText)) continue;
+                box.Draft = strText;
+                mdicDraftsToRestore.Remove(strKey);
+                this.tslStatus.Text = "Your unsent text is back where you left it.";
             }
         }
 
@@ -1439,6 +1530,9 @@ namespace AgentDockStandalone {
         // without the terminate prompt -- there is nothing left to terminate.
         private void ReleaseAllPanesAndClose() {
             SaveLastPanes();
+            mdicDraftsToRestore = null;   // whatever this dock has now is what goes over
+            mstrDraftsWritten = null;     // write even when nothing changed, so the file is fresh
+            SaveDrafts();
             List<fAgentAbsorbedTerminal> lst = new List<fAgentAbsorbedTerminal>();
             foreach (Form f in this.MdiChildren) {
                 fAgentAbsorbedTerminal abs = f as fAgentAbsorbedTerminal;

@@ -2062,6 +2062,22 @@ namespace AgentDockStandalone {
         // Puts the keyboard in this pane's text box.
         public void FocusText() { txtPrompt.Focus(); }
 
+        // What is typed here and not yet sent (Story 6913): the dock keeps it across an update.
+        // Setting it never overwrites text already in the box.
+        public string Draft {
+            get { return txtPrompt.Text; }
+            set {
+                if (String.IsNullOrEmpty(value) || txtPrompt.TextLength > 0) return;
+                txtPrompt.Text = value;
+                txtPrompt.SelectionStart = txtPrompt.TextLength;
+            }
+        }
+
+        // The terminal of the pane this box belongs to (a conversation pane), else zero.
+        public IntPtr OwnPaneHwnd {
+            get { return mfrmPane == null || mfrmPane.IsDisposed ? IntPtr.Zero : mfrmPane.AbsorbedHwnd; }
+        }
+
         protected override void Dispose(bool ablnDisposing) {
             if (ablnDisposing) {
                 cPaneThemes.Changed -= new Action(RefreshTheme);

@@ -66,6 +66,9 @@ says which version you are on now. Then:
 1. Your open panes go to the desktop. Their sessions keep running.
 2. The dock closes, and a window shows the progress: it gets the newest code with git, then builds it.
 3. The new dock starts and takes the panes back in.
+4. Anything you had typed and not sent, in the compose box or in a conversation pane, is put back
+   where it was. The dock also keeps it while you type, so a dock that closes for any other reason
+   and is restarted within ten minutes gets it back too.
 
 If anything goes wrong (git is not installed, the folder was downloaded as a ZIP instead of
 cloned, or the build fails), the window says why and the dock you had starts again. You can
