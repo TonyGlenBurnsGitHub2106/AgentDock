@@ -198,7 +198,8 @@ to the end).
   the last message until the agent has finished its answer. It works for Claude Code and GitHub
   Copilot CLI. Copilot writes down no "finished" mark, so for Copilot the dock works it out from
   what was written last (a turn that ran tools counts as still working, until two minutes pass with
-  nothing new). With another agent nothing shows.
+  nothing new). When Copilot ends its turn with its **Task complete** step, that step's text is the
+  answer: it shows as the agent's answer, and the state turns Idle. With another agent nothing shows.
 - **A question from the agent** (Claude Code's questions with choices, Copilot's ask-the-user
   questions) shows in Run conversation with its choices, and your answer follows as your own bubble
   with a check mark. Once you have answered, your pick is marked among the choices too. While the

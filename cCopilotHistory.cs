@@ -69,6 +69,10 @@ namespace AgentDockStandalone {
                         if (!File.Exists(strFile)) continue;
                         string strLast = null;
                         foreach (string strLine in cAgentHistory.ReadTailLines(strFile)) {
+                            if (strLine.IndexOf("task_complete", StringComparison.Ordinal) >= 0) {   // an answer in the tool
+                                string strDone = TaskCompleteText(js, strLine);
+                                if (strDone != null) { strLast = strDone; continue; }
+                            }
                             if (strLine.IndexOf("assistant.message", StringComparison.Ordinal) < 0) continue;
                             Dictionary<string, object> row;
                             try { row = js.DeserializeObject(strLine) as Dictionary<string, object>; } catch (Exception) { continue; }
@@ -120,6 +124,14 @@ namespace AgentDockStandalone {
                             // A question it asked you, and your answer (Story 6873).
                             cHistoryEntry ask = AskEntry(js, strLine, setAsk, ablnAnswersOnly);
                             if (ask != null) { lst.Add(ask); continue; }
+                            if (strLine.IndexOf("task_complete", StringComparison.Ordinal) >= 0) {   // its answer rides in the tool
+                                string strDone = TaskCompleteText(js, strLine);
+                                if (strDone != null) {
+                                    if (lst.Count == 0 || !lst[lst.Count - 1].IsAnswer || lst[lst.Count - 1].Text != strDone)
+                                        lst.Add(new cHistoryEntry(strDone, true));
+                                    continue;
+                                }
+                            }
                             if (strLine.IndexOf(".message", StringComparison.Ordinal) < 0) continue;
                             Dictionary<string, object> row;
                             try { row = js.DeserializeObject(strLine) as Dictionary<string, object>; } catch (Exception) { continue; }
@@ -213,6 +225,8 @@ namespace AgentDockStandalone {
                 for (int i = lstLines.Count - 1; i >= 0; i--) {
                     string strType = TypeOf(lstLines[i]);
                     if (strType == null) continue;
+                    // The turn ended with the task_complete tool: done, whatever follows it.
+                    if (IsTaskComplete(strType, lstLines[i])) return 0;
                     if (!blnSawTurnEnd) {
                         // A question to you that has no answer yet (Story 6873): waiting on you.
                         if (IsAskStart(strType, lstLines[i])) return cAgentHistory.CNST_ASKING;
@@ -227,6 +241,12 @@ namespace AgentDockStandalone {
                     }
                     // After the last turn_end, looking back through that turn.
                     if (strType.StartsWith("tool.")) {
+                        // A turn whose tools included task_complete is the end, not a pause between rounds.
+                        for (int j = i; j >= 0; j--) {
+                            string strBack = TypeOf(lstLines[j]);
+                            if (strBack == "assistant.turn_start" || strBack == "user.message") break;
+                            if (strBack != null && IsTaskComplete(strBack, lstLines[j])) return 0;
+                        }
                         double dblQuiet = (DateTime.UtcNow - File.GetLastWriteTimeUtc(strFile)).TotalSeconds;
                         return dblQuiet > CNST_TURN_GRACE_SECONDS ? 0 : 1;
                     }
@@ -273,6 +293,46 @@ namespace AgentDockStandalone {
                 return m.Success && IsAskTool(m.Groups[1].Value);
             }
             return InputEventKind(astrType) == "request";
+        }
+
+        // Copilot can end a turn with its task_complete tool and put the ANSWER in that tool's
+        // arguments instead of an assistant.message (Tony, 2026-12-01: "The answer never appeared on
+        // the form where I compose, and it locked at thinking in copilot"; the terminal showed "Task
+        // complete" and then the answer). True when the line is that tool starting, or the
+        // session.task_complete event.
+        private static bool IsTaskComplete(string astrType, string astrLine) {
+            if (astrType == "session.task_complete") return true;
+            if (astrType != "tool.execution_start" && astrType != "tool.execution_complete") return false;
+            Match m = RX_TOOL_NAME.Match(astrLine);
+            if (!m.Success) return false;
+            string s = m.Groups[1].Value.ToLowerInvariant().Replace("-", "_");
+            return s == "task_complete" || s == "taskcomplete" || s.EndsWith(".task_complete");
+        }
+
+        private static readonly string[] TASK_TEXT_KEYS = { "summary", "message", "result", "content", "text", "answer" };
+
+        // The answer a task_complete tool carries in its arguments: the first text under a known
+        // key, else any text. Null when it holds none.
+        private static string TaskCompleteText(JavaScriptSerializer ajs, string astrLine) {
+            string strType = TypeOf(astrLine);
+            // Only the tool carries the answer. session.task_complete holds a short summary ("done")
+            // that would show as a second, empty-looking answer.
+            if (strType != "tool.execution_start" || !IsTaskComplete(strType, astrLine)) return null;
+            Dictionary<string, object> row;
+            try { row = ajs.DeserializeObject(astrLine) as Dictionary<string, object>; } catch (Exception) { return null; }
+            Dictionary<string, object> data = row != null && row.ContainsKey("data") ? row["data"] as Dictionary<string, object> : null;
+            if (data == null) return null;
+            Dictionary<string, object> src = strType == "tool.execution_start" ? ArgsOf(ajs, data) : data;
+            if (src == null) return null;
+            foreach (string strKey in TASK_TEXT_KEYS) {
+                string strText = src.ContainsKey(strKey) ? TextOf(src[strKey]) : null;
+                if (!String.IsNullOrEmpty(strText) && strText.Trim().Length > 0) return strText;
+            }
+            foreach (KeyValuePair<string, object> kv in src) {
+                string strText = kv.Value as string;
+                if (!String.IsNullOrEmpty(strText) && strText.Trim().Length > 0) return strText;
+            }
+            return null;
         }
 
         // The conversation entry for a question or answer line, or null when the line is neither.
