@@ -188,7 +188,7 @@ to the end).
   rounder bubbles, the agent's answers at the left in squarer ones, each kind in its own color and
   outlined. Only what was said shows: no thinking and no tool calls. It stays current while the
   agent works (it looks every second or two), and stays at the bottom unless you have scrolled up
-  to read. A long message is cut short in its bubble. **Right-click any bubble** for **Reply** (the whole message quoted in the box below, each line marked with "> " under a line saying it is from the agent's earlier answer, and the cursor on the next line so you can type your reply to it), **Popup** (the whole message in the answer window, where you can select, edit and copy) or **Copy** (the whole message). A left click does nothing. Drag the bar between the conversation and the text to
+  to read. A long message is cut short in its bubble. **Right-click any bubble** for **Reply** (the whole message quoted in the box below, each line marked with "> " under a line saying it is from the agent's earlier answer, and the cursor on the next line so you can type your reply to it), **Popup** (the whole message in the answer window, formatted for reading, where you can also select, edit and copy) or **Copy** (the whole message). A left click does nothing. Drag the bar between the conversation and the text to
   give either more room. The box grows to make room when Run conversation is picked, and goes back
   to its height when you pick another choice. While it is on, Up steps through your prompts.
 - **The agent's state** shows at the right of the status bar while the compose box is on: the pane
@@ -279,8 +279,10 @@ to the end).
   the pane in the list too. Each pane is shown in its tab's color, read from the tab itself
   while the dock is in front (a newly opened pane may take a couple of seconds to get its color).
 - **Popup Answer**, beside **Send**, opens the most recent answer of the pane in Send to in a
-  window of its own. It is a plain text box like the compose box: click anywhere, select with the
-  mouse or the usual keys, edit it. **Copy** puts the whole text, with your edits, on the clipboard.
+  window of its own, formatted for reading (see *Popups and Resend* below). **Edit Text** turns it
+  into a plain text box like the compose box: click anywhere, select with the mouse or the usual
+  keys, edit it. **Copy** puts what you selected on the clipboard, or the whole text, with your
+  edits, when nothing is selected.
   Close it with **Close** or Escape (Escape asks first if you changed the text). Your edits are not
   kept anywhere. It reads the answer from Claude Code's or GitHub Copilot CLI's own record of the
   session, so it shows the answer as the agent wrote it, without the terminal's wrapping. While the
@@ -351,9 +353,19 @@ close").
 
 ## Popups and Resend
 
-**Popup Answer** and a bubble's right-click **Popup** open the message in a window you can edit.
-**Resend** sends the text as it is now, with your changes, to that pane as a new prompt, and the
-window closes. **Copy** copies it, **Close** or Escape closes it.
+**Popup Answer** and a bubble's right-click **Popup** open the whole message in a large window.
+This is the way to read a long answer, since a bubble shows only the start of one.
+
+- **An answer opens formatted**, like a document: headings, bold, bullet and numbered lists,
+  tables, code blocks and quotes are drawn as such, in a column that is easy to read. Links open
+  in your web browser. Select text with the mouse, and right-click for Copy and Select All.
+- **Smaller** and **Larger**, at the bottom left, change the text size. The dock remembers it.
+- **Edit Text** shows the plain text, to select, change or resend it. **Formatted** goes back and
+  draws your changes. A prompt of yours opens as plain text, since you usually open it to change it.
+- **Resend** sends the text as it is now, with your changes, to that pane as a new prompt, and the
+  window closes.
+- **Copy** copies what you selected, or the whole text when nothing is selected. **Close** or
+  Escape closes the window (Escape asks first if you changed the text).
 
 ---
 

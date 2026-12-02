@@ -294,7 +294,7 @@ namespace AgentDockStandalone {
                 RefreshTheme();            // another pane may have its own theme
                 if (++mintTicks % CNST_SAMPLE_EVERY_TICKS == 0) SampleTabColors();
                 if (mintTicks % CNST_STATE_EVERY_TICKS == 0) CheckAgentState();
-                if (mintTicks % CNST_MENU_EVERY_TICKS == 1) CheckMenu();
+                if (mintTicks % CNST_MENU_EVERY_TICKS == 1) { CheckScreenQuestion(); CheckMenu(); }
             };
             cboTarget.DropDown += delegate { SampleTabColors(); };
         }
@@ -1000,6 +1000,8 @@ namespace AgentDockStandalone {
         }
 
         private void ShowAgentState(fAgentAbsorbedTerminal pane, int intState) {
+            // A question read off the screen is a question, whatever the record says (Story 6886).
+            if (intState == 1 && pane != null && mhwndScreenQ == pane.AbsorbedHwnd) intState = cAgentHistory.CNST_ASKING;
             string strText = intState < 0 || pane == null ? ""
                 : pane.Text + ": " + StateWords(intState);
             string strKey = intState + "|" + strText;
@@ -1044,7 +1046,7 @@ namespace AgentDockStandalone {
         private void QuestionScreen(fAgentAbsorbedTerminal apane, bool ablnAsking) {
             if (apane == null || apane.IsDisposed) return;
             if (!ablnAsking) {
-                if (mhwndQuestionKeys == apane.AbsorbedHwnd) {
+                if (mhwndQuestionKeys == apane.AbsorbedHwnd && mhwndScreenQ != apane.AbsorbedHwnd) {
                     mhwndQuestionKeys = IntPtr.Zero;
                     vwLive.SetAsking(null); mblnSubmitStep = false;
                     vwLive.SetQuestionCursor(null);
@@ -1096,6 +1098,116 @@ namespace AgentDockStandalone {
         }
 
         private bool mblnSubmitStep;
+
+        // ------------------------------------------------------------ A question on a Claude screen
+        // Claude Code sometimes never writes a question into its record (Story 6886, 2026-11-30:
+        // the record held only the cancel, so the dock showed nothing and the Keys window opened).
+        // So on a Claude pane the dock also reads a question off the screen: numbered choices
+        // above Claude's "Enter to select ... Esc to cancel" line. It is shown only when the
+        // record has no waiting question of its own. Copilot panes are left out on purpose: their
+        // questions are read from Copilot's record, which works.
+        private IntPtr mhwndScreenQ;
+        private IntPtr mhwndClaudeKnown;
+        private bool   mblnClaudeKnown;
+        private DateTime mdtClaudeKnown;
+
+        private bool PaneIsClaude(fAgentAbsorbedTerminal apane) {
+            if (apane.AbsorbedHwnd == mhwndClaudeKnown && (DateTime.Now - mdtClaudeKnown).TotalSeconds < 30) return mblnClaudeKnown;
+            List<uint> lst = PidsFor(apane.AbsorbedHwnd);
+            bool bln = false;
+            try { bln = lst != null && lst.Count > 0 && cAgentHistory.IsClaude(lst); } catch (Exception) { }
+            mhwndClaudeKnown = apane.AbsorbedHwnd; mblnClaudeKnown = bln; mdtClaudeKnown = DateTime.Now;
+            return bln;
+        }
+
+        private void CheckScreenQuestion() {
+            fAgentAbsorbedTerminal pane = mfncTarget();
+            if (!mblnLive || pane == null || pane.IsDisposed || mblnCmdScreen || !PaneIsClaude(pane)) { EndScreenQuestion(); return; }
+            string[] astrLines = null;
+            try { astrLines = cConsoleInput.ReadScreen(pane.AbsorbedHwnd); } catch (Exception) { }
+            cHistoryEntry ent = ScreenQuestion(astrLines);
+            if (ent == null) { EndScreenQuestion(); return; }
+            vwLive.SetScreenQuestion(QuestionWaitingAtEnd() ? null : ent);
+            mhwndScreenQ = pane.AbsorbedHwnd;
+            if (mhwndQuestionKeys != pane.AbsorbedHwnd) {
+                mhwndQuestionKeys = pane.AbsorbedHwnd;
+                mactStatus(pane.Text + " is asking you something. Pick with the arrows and Enter, click a choice, or type your answer below.");
+            }
+            vwLive.SetAsking(mblnSubmitStep
+                ? "Your answers are ready. Click here to submit them, or press Enter while the box below is empty."
+                : "Pick with the arrows and Enter while the box below is empty, click a choice, or type your answer there and press Enter.");
+            ReadQuestionCursor(pane);
+        }
+
+        // The screen moved on: the screen's question goes. The record's state decides the rest.
+        private void EndScreenQuestion() {
+            if (mhwndScreenQ == IntPtr.Zero) return;
+            mhwndScreenQ = IntPtr.Zero;
+            vwLive.SetScreenQuestion(null);
+        }
+
+        // The question on screen: the line(s) above choice 1, the numbered choices with the
+        // lines under each as its description, above a line holding both "Enter to select" and
+        // "Esc to cancel". Null when the screen shows no such question.
+        private static cHistoryEntry ScreenQuestion(string[] aastrLines) {
+            if (aastrLines == null) return null;
+            int intFoot = -1;
+            for (int i = aastrLines.Length - 1; i >= 0; i--) {
+                string s = aastrLines[i] ?? "";
+                if (s.IndexOf("Enter to select", StringComparison.OrdinalIgnoreCase) >= 0
+                    && s.IndexOf("Esc to cancel", StringComparison.OrdinalIgnoreCase) >= 0) { intFoot = i; break; }
+            }
+            if (intFoot < 0) return null;
+            // Choice 1, nearest above the foot.
+            int intFirst = -1;
+            for (int i = intFoot - 1; i >= 0; i--) {
+                System.Text.RegularExpressions.Match m = RX_SCREEN_CHOICE.Match(ScreenTrim(aastrLines[i]));
+                if (m.Success && m.Groups[1].Value == "1") { intFirst = i; break; }
+            }
+            if (intFirst < 0) return null;
+            cQuestionItem it = new cQuestionItem();
+            cQuestionChoice last = null;
+            int intNext = 1;
+            for (int i = intFirst; i < intFoot; i++) {
+                string t = ScreenTrim(aastrLines[i]);
+                if (t.Length == 0 || IsRule(t)) continue;
+                System.Text.RegularExpressions.Match m = RX_SCREEN_CHOICE.Match(t);
+                if (m.Success && Int32.Parse(m.Groups[1].Value) == intNext) {
+                    string strLabel = m.Groups[2].Value;
+                    if (strLabel.StartsWith("[")) {          // a pick more than one list: "[ ] Apples"
+                        int j = strLabel.IndexOf(']');
+                        if (j > 0 && j < 4) { strLabel = strLabel.Substring(j + 1).Trim(); it.Multi = true; }
+                    }
+                    last = new cQuestionChoice(strLabel, null);
+                    it.Choices.Add(last);
+                    intNext++;
+                } else if (last != null) {
+                    last = new cQuestionChoice(last.Label, String.IsNullOrEmpty(last.Description) ? t : last.Description + " " + t);
+                    it.Choices[it.Choices.Count - 1] = last;
+                }
+            }
+            if (it.Choices.Count < 2) return null;
+            // The question: the text lines just above choice 1, up to a blank line.
+            List<string> lstQ = new List<string>();
+            for (int i = intFirst - 1; i >= 0 && lstQ.Count < 4; i--) {
+                string t = ScreenTrim(aastrLines[i]);
+                if (t.Length == 0) { if (lstQ.Count > 0) break; continue; }
+                if (IsRule(t) || t.IndexOfAny(new char[] { '\u2610', '\u2612', '\u2190', '\u2192' }) >= 0) break;   // the tabs line
+                lstQ.Insert(0, t);
+            }
+            it.Text = lstQ.Count > 0 ? String.Join(" ", lstQ.ToArray()) : "(The question is in the terminal.)";
+            List<cQuestionItem> lstItems = new List<cQuestionItem>();
+            lstItems.Add(it);
+            return cAgentHistory.QuestionEntry(lstItems);
+        }
+
+        private static string ScreenTrim(string astr) {
+            return (astr ?? "").Trim().Trim('\u2503', '\u2502', '|').Trim();
+        }
+
+        private static bool IsRule(string at) {
+            return at.Trim('\u2500', '\u2501', '\u2550', '-', '_', ' ').Length == 0;
+        }
 
         // The note under the question clicked: at the Submit step, submits (Enter on Submit;
         // from Cancel, Up first).

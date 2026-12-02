@@ -78,6 +78,7 @@
     <Compile Include="cCopilotHistory.cs" />
     <Compile Include="cHookThread.cs" />
     <Compile Include="cHistoryEntry.cs" />
+    <Compile Include="cMarkdownHtml.cs" />
     <Compile Include="cConsoleInput.cs" />
     <Compile Include="cComposeBox.cs" />
     <Compile Include="cBubbleStyle.cs" />

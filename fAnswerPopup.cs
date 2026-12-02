@@ -1,34 +1,63 @@
 using System;
+using System.Diagnostics;
 using System.Drawing;
+using System.Reflection;
 using System.Windows.Forms;
 
 namespace AgentDockStandalone {
 
-    // Popup Answer (Story 6828): the agent's most recent answer in a window of its own, in a plain
-    // Windows text box you can click into, select, edit and copy, like the compose box. Copy puts
-    // the whole text (with any edits) on the clipboard. Nothing typed here goes anywhere else.
-    // Closes with Close, the X, or Escape. Escape asks first once the text has been changed.
+    // Popup Answer (Story 6828): the agent's most recent answer in a window of its own.
+    //
+    // Formatted (Story 6912, the ask: "a modal popup of the answer that is well-formatted for long
+    // answers"): an answer opens drawn as a document -- headings, lists, tables, code -- by
+    // cMarkdownHtml in a WebBrowser, in a reading column, with Smaller / Larger for the text size
+    // (remembered). Edit Text switches to the plain Windows text box you can click into, select,
+    // edit and copy, as before; Formatted switches back and draws your edits. A prompt opened from
+    // Run conversation opens as text, since it is usually opened to be changed and resent.
+    //
+    // Copy puts the selection on the clipboard, or the whole text (with any edits) when nothing is
+    // selected. Nothing typed here goes anywhere else unless Resend is pressed. Closes with Close,
+    // the X, or Escape. Escape asks first once the text has been changed.
     internal sealed class fAnswerPopup : Form {
 
-        private readonly TextBox txtAnswer = new TextBox();
-        private readonly Button  btnCopy   = new Button();
-        private readonly Button  btnClose  = new Button();
-        private readonly Label   lblStatus = new Label();
+        private const int CNST_BASE_TEXT_PX = 16;   // the page's text size at 100% and 96 dpi
+
+        private readonly TextBox    txtAnswer   = new TextBox();
+        private readonly WebBrowser wbView      = new WebBrowser();
+        private readonly Button     btnCopy     = new Button();
+        private readonly Button     btnClose    = new Button();
+        private readonly Button     btnView     = new Button();
+        private readonly Button     btnSmaller  = new Button();
+        private readonly Button     btnLarger   = new Button();
+        private readonly Label      lblStatus   = new Label();
+        private readonly ContextMenuStrip mnuView = new ContextMenuStrip();
         private bool mblnEdited;
+        private bool mblnFormatted;
+        private bool mblnClosing;
+        private int  mintRenders;     // guards against redrawing for ever if the page will not load
+        private int  mintTextSize;    // percent
 
         public fAnswerPopup(string astrTitle, string astrAnswer) : this("Answer", astrTitle, astrAnswer) { }
 
         // astrKind heads the window: "Answer", or "Your prompt" for a prompt opened from Run
-        // conversation (Story 6845).
+        // conversation (Story 6845). Answers open formatted, prompts as text.
         public fAnswerPopup(string astrKind, string astrTitle, string astrAnswer) {
             this.Text          = astrKind + " - " + astrTitle;
             this.StartPosition = FormStartPosition.CenterParent;
-            this.Size          = new Size(900, 650);
             this.MinimumSize   = new Size(420, 260);
             this.ShowInTaskbar = false;
             this.KeyPreview    = true;
             this.Icon          = null;
             this.ShowIcon      = false;
+
+            // Long answers want room: most of the screen's height, a readable width. Sized from
+            // the screen, never fixed pixels (the dock runs at 100% to 150% scaling).
+            Rectangle rctWork = Screen.FromPoint(Cursor.Position).WorkingArea;
+            this.Size = new Size(Math.Max(this.MinimumSize.Width, Math.Min(rctWork.Width - 40, (int)(rctWork.Width * 0.6))),
+                                 Math.Max(this.MinimumSize.Height, (int)(rctWork.Height * 0.85)));
+
+            mintTextSize  = cDockSettings.PopupTextSize;
+            mblnFormatted = astrKind == "Answer";
 
             txtAnswer.Multiline     = true;
             txtAnswer.AcceptsReturn = true;
@@ -48,72 +77,197 @@ namespace AgentDockStandalone {
                 }
             };
 
+            wbView.Dock                           = DockStyle.Fill;
+            wbView.AllowWebBrowserDrop            = false;
+            wbView.ScriptErrorsSuppressed         = true;
+            wbView.IsWebBrowserContextMenuEnabled = false;   // ours instead: no Refresh, no View Source
+            wbView.WebBrowserShortcutsEnabled     = true;    // Ctrl+C, Ctrl+A, Ctrl+F
+            wbView.Navigating        += OnNavigating;
+            wbView.NewWindow         += delegate(object s, System.ComponentModel.CancelEventArgs e) { e.Cancel = true; };
+            wbView.DocumentCompleted += OnDocumentCompleted;
+
+            ToolStripMenuItem miCopy = new ToolStripMenuItem("&Copy");
+            miCopy.Click += delegate { CopyAll(); };
+            ToolStripMenuItem miSelectAll = new ToolStripMenuItem("Select &All");
+            miSelectAll.Click += delegate { if (wbView.Document != null) wbView.Document.ExecCommand("SelectAll", false, null); };
+            ToolStripMenuItem miEdit = new ToolStripMenuItem("&Edit Text");
+            miEdit.Click += delegate { SetFormatted(false); };
+            mnuView.Items.Add(miCopy);
+            mnuView.Items.Add(miSelectAll);
+            mnuView.Items.Add(new ToolStripSeparator());
+            mnuView.Items.Add(miEdit);
+
             Panel pnlButtons = new Panel();
             pnlButtons.Dock    = DockStyle.Bottom;
-            pnlButtons.Height  = 42;
+            pnlButtons.Height  = this.Font.Height * 2 + 16;
             pnlButtons.Padding = new Padding(8, 6, 8, 6);
 
-            btnClose.Text   = "Close";
-            btnClose.Width  = 90;
-            btnClose.Dock   = DockStyle.Right;
-            btnClose.Click += delegate { this.Close(); };
-
-            Panel pnlGap = new Panel();
-            pnlGap.Width = 8;
-            pnlGap.Dock  = DockStyle.Right;
-
-            btnCopy.Text   = "Copy";
-            btnCopy.Width  = 90;
-            btnCopy.Dock   = DockStyle.Right;
-            btnCopy.Click += delegate { CopyAll(); };
+            SetUpButton(btnClose, "Close", "", delegate { this.Close(); });
+            SetUpButton(btnCopy, "Copy", "Copy what is selected, or the whole text when nothing is.", delegate { CopyAll(); });
 
             // Resend (Story 6846, Tony: "I need to be able to modify the text and resend as a
             // prompt, so I need a resend button added to the modal"): the text as it is now, edits
             // and all, goes to the pane as a new prompt, and the window closes. Shown only when the
             // window was opened with somewhere to send to (Resend is set).
-            Panel pnlGap2 = new Panel();
-            pnlGap2.Width = 8;
-            pnlGap2.Dock  = DockStyle.Right;
-            btnResend.Text    = "Resend";
-            btnResend.Width   = 90;
-            btnResend.Dock    = DockStyle.Right;
+            SetUpButton(btnResend, "Resend", "Send this text, with your changes, to the pane as a new prompt.", delegate { ResendText(); });
             btnResend.Visible = false;
-            btnResend.Click  += delegate { ResendText(); };
-            mtip.SetToolTip(btnResend, "Send this text, with your changes, to the pane as a new prompt.");
+
+            SetUpButton(btnView, "Edit Text", "", delegate { SetFormatted(!mblnFormatted); });
+            SetUpButton(btnSmaller, "Smaller", "Make the text smaller. Remembered for next time.", delegate { ChangeTextSize(-10); });
+            SetUpButton(btnLarger, "Larger", "Make the text larger. Remembered for next time.", delegate { ChangeTextSize(10); });
 
             lblStatus.Dock      = DockStyle.Fill;
             lblStatus.TextAlign = ContentAlignment.MiddleLeft;
             lblStatus.ForeColor = SystemColors.GrayText;
 
+            // Docking works from the last added inward, so the last added sits at the edge:
+            // Smaller and Larger at the left, then View, Resend, Copy and Close at the right.
+            btnSmaller.Dock = DockStyle.Left;
+            btnLarger.Dock  = DockStyle.Left;
             pnlButtons.Controls.Add(lblStatus);
+            pnlButtons.Controls.Add(btnLarger);
+            pnlButtons.Controls.Add(Gap(DockStyle.Left));
+            pnlButtons.Controls.Add(btnSmaller);
+            pnlButtons.Controls.Add(btnView);
+            pnlButtons.Controls.Add(Gap(DockStyle.Right));
             pnlButtons.Controls.Add(btnResend);
-            pnlButtons.Controls.Add(pnlGap2);
+            pnlButtons.Controls.Add(Gap(DockStyle.Right));
             pnlButtons.Controls.Add(btnCopy);
-            pnlButtons.Controls.Add(pnlGap);
+            pnlButtons.Controls.Add(Gap(DockStyle.Right));
             pnlButtons.Controls.Add(btnClose);
 
+            this.Controls.Add(wbView);
             this.Controls.Add(txtAnswer);
             this.Controls.Add(pnlButtons);
             this.CancelButton = null;   // Escape is handled below, so edits are not lost to it
         }
 
-        protected override void OnShown(EventArgs e) {
-            base.OnShown(e);
-            mblnEdited = false;
-            txtAnswer.SelectionStart  = 0;
-            txtAnswer.SelectionLength = 0;
-            txtAnswer.Focus();
+        private void SetUpButton(Button abtn, string astrText, string astrTip, EventHandler aevtClick) {
+            abtn.Text  = astrText;
+            abtn.Dock  = DockStyle.Right;
+            abtn.Width = Math.Max(TextRenderer.MeasureText("Edit Text", this.Font).Width,
+                                  TextRenderer.MeasureText(astrText, this.Font).Width) + this.Font.Height * 2;
+            abtn.Click += aevtClick;
+            if (astrTip.Length > 0) mtip.SetToolTip(abtn, astrTip);
         }
 
-        protected override void OnKeyDown(KeyEventArgs e) {
-            if (e.KeyCode == Keys.Escape) {
-                e.Handled = true;
+        private Panel Gap(DockStyle aeDock) {
+            Panel pnl = new Panel();
+            pnl.Width = Math.Max(6, this.Font.Height / 2);
+            pnl.Dock  = aeDock;
+            return pnl;
+        }
+
+        protected override void OnShown(EventArgs e) {
+            base.OnShown(e);
+            SetFormatted(mblnFormatted);
+            mblnEdited = false;
+        }
+
+        // Formatted: the page. Not formatted: the text box. Switching to the page draws the text
+        // as it is now, edits included.
+        private void SetFormatted(bool ablnFormatted) {
+            mblnFormatted = ablnFormatted;
+            btnView.Text = ablnFormatted ? "Edit Text" : "Formatted";
+            mtip.SetToolTip(btnView, ablnFormatted
+                ? "Show the plain text, to select, change or resend it."
+                : "Show the text formatted, with headings, lists and tables.");
+            btnSmaller.Visible = ablnFormatted;
+            btnLarger.Visible  = ablnFormatted;
+            if (ablnFormatted) {
+                Render();
+                wbView.Visible    = true;
+                txtAnswer.Visible = false;
+                wbView.Focus();
+            } else {
+                txtAnswer.Visible = true;
+                wbView.Visible    = false;
+                txtAnswer.SelectionStart  = 0;
+                txtAnswer.SelectionLength = 0;
+                txtAnswer.Focus();
+            }
+        }
+
+        private void Render() {
+            mintRenders++;
+            wbView.DocumentText = cMarkdownHtml.Page(txtAnswer.Text, SystemColors.Window, SystemColors.WindowText, SystemColors.HotTrack);
+        }
+
+        private void OnDocumentCompleted(object sender, WebBrowserDocumentCompletedEventArgs e) {
+            HtmlDocument doc = wbView.Document;
+            if (doc == null) return;
+            // A refresh (F5) reloads an empty page: draw the answer again.
+            if (doc.GetElementById("doc") == null) {
+                if (mblnFormatted && mintRenders < 5) BeginInvoke((MethodInvoker)Render);
+                return;
+            }
+            doc.ContextMenuShowing -= OnContextMenuShowing;
+            doc.ContextMenuShowing += OnContextMenuShowing;
+            ApplyTextSize();
+        }
+
+        private void OnContextMenuShowing(object sender, HtmlElementEventArgs e) {
+            e.ReturnValue = false;
+            mnuView.Show(wbView, wbView.PointToClient(Cursor.Position));
+        }
+
+        // Links open in the default browser, never inside the popup.
+        private void OnNavigating(object sender, WebBrowserNavigatingEventArgs e) {
+            string strUrl = e.Url == null ? "" : e.Url.ToString();
+            if (strUrl.StartsWith("about:", StringComparison.OrdinalIgnoreCase)) return;
+            e.Cancel = true;
+            if (strUrl.StartsWith("http://", StringComparison.OrdinalIgnoreCase)
+                    || strUrl.StartsWith("https://", StringComparison.OrdinalIgnoreCase)) {
+                try { Process.Start(strUrl); }
+                catch (Exception ex) { lblStatus.Text = "Could not open the link: " + ex.Message; }
+            }
+        }
+
+        // The page's text size. The browser inside may or may not scale for the screen's
+        // scaling (it depends on Windows and its settings), so it is measured: when the page is
+        // about as wide in its own pixels as the window is in screen pixels, it is not scaling,
+        // and the dock scales the text itself.
+        private void ApplyTextSize() {
+            HtmlDocument doc = wbView.Document;
+            if (doc == null || doc.Body == null) return;
+            float fltScreen = this.DeviceDpi / 96f;
+            int intCssWidth = doc.Body.ClientRectangle.Width;
+            bool blnBrowserScales = intCssWidth > 0 && wbView.ClientSize.Width / (float)intCssWidth > 1.15f;
+            float fltScale = blnBrowserScales ? 1f : fltScreen;
+            int intPx = Math.Max(8, (int)Math.Round(CNST_BASE_TEXT_PX * fltScale * mintTextSize / 100f));
+            doc.Body.Style = "font-size:" + intPx + "px";
+            lblStatus.Text = "Text size " + mintTextSize + "%";
+        }
+
+        private void ChangeTextSize(int aintStep) {
+            mintTextSize = Math.Max(cDockSettings.CNST_POPUP_TEXT_MIN, Math.Min(cDockSettings.CNST_POPUP_TEXT_MAX, mintTextSize + aintStep));
+            ApplyTextSize();
+            try { cDockSettings.SavePopupTextSize(mintTextSize); }
+            catch (Exception ex) { lblStatus.Text = "Text size not saved: " + ex.Message; }
+            wbView.Focus();
+        }
+
+        // Escape, from the text box or the page. Keys meant for the page come through here too
+        // (the browser's own key events cannot be trusted to reach the form), and Escape is
+        // never passed on to the page.
+        protected override bool ProcessCmdKey(ref Message amsg, Keys akeyData) {
+            if (akeyData == Keys.Escape) {
+                BeginInvoke((MethodInvoker)AskClose);
+                return true;
+            }
+            return base.ProcessCmdKey(ref amsg, akeyData);
+        }
+
+        private void AskClose() {
+            if (mblnClosing || this.IsDisposed) return;
+            mblnClosing = true;
+            try {
                 if (!mblnEdited || MessageBox.Show(this, "Close the answer? Your changes to it are not kept anywhere.",
                         "Agent Dock", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) == DialogResult.Yes)
                     this.Close();
-                return;
+            } finally {
+                mblnClosing = false;
             }
-            base.OnKeyDown(e);
         }
 
         private readonly Button  btnResend = new Button();
@@ -137,15 +291,36 @@ namespace AgentDockStandalone {
             this.Close();
         }
 
+        // The selection when there is one, else the whole text.
         private void CopyAll() {
             try {
-                if (txtAnswer.TextLength == 0) return;
-                Clipboard.SetText(txtAnswer.Text);
-                lblStatus.Text = "Copied.";
+                string strText = mblnFormatted ? PageSelection() : txtAnswer.SelectedText;
+                bool blnAll = String.IsNullOrEmpty(strText);
+                if (blnAll) strText = txtAnswer.Text;
+                if (strText.Length == 0) return;
+                Clipboard.SetText(strText);
+                lblStatus.Text = blnAll ? "Copied the whole text." : "Copied the selection.";
             } catch (Exception ex) {
                 lblStatus.Text = "Not copied: " + ex.Message;
             }
-            txtAnswer.Focus();
+            if (mblnFormatted) wbView.Focus(); else txtAnswer.Focus();
+        }
+
+        // The text selected on the page, read through the browser's own document object, or ""
+        // when nothing is selected.
+        private string PageSelection() {
+            try {
+                if (wbView.Document == null) return "";
+                object objDom = wbView.Document.DomDocument;
+                object objSel = objDom.GetType().InvokeMember("selection", BindingFlags.GetProperty, null, objDom, null);
+                if (objSel == null) return "";
+                object objRange = objSel.GetType().InvokeMember("createRange", BindingFlags.InvokeMethod, null, objSel, null);
+                if (objRange == null) return "";
+                object objText = objRange.GetType().InvokeMember("text", BindingFlags.GetProperty, null, objRange, null);
+                return objText as string ?? "";
+            } catch (Exception) {
+                return "";
+            }
         }
     }
 }

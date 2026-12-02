@@ -31,6 +31,35 @@ namespace AgentDockStandalone {
 
         private readonly List<Bubble> mlstBubbles = new List<Bubble>();
         private List<cHistoryEntry> mlstEntries = new List<cHistoryEntry>();
+
+        // A question read off a Claude pane's screen (Story 6886): Claude Code sometimes never
+        // writes a question into its record, so the dock shows the one on screen instead. It
+        // comes after the record's messages while it waits, and goes when the screen moves on.
+        private cHistoryEntry mentScreenQ;
+
+        private List<cHistoryEntry> mlstAll;
+        private List<cHistoryEntry> mlstAllFrom;
+
+        private List<cHistoryEntry> AllEntries {
+            get {
+                if (mentScreenQ == null) return mlstEntries;
+                if (mlstAll == null || mlstAllFrom != mlstEntries || mlstAll[mlstAll.Count - 1] != mentScreenQ) {
+                    mlstAll = new List<cHistoryEntry>(mlstEntries);
+                    mlstAll.Add(mentScreenQ);
+                    mlstAllFrom = mlstEntries;
+                }
+                return mlstAll;
+            }
+        }
+
+        public void SetScreenQuestion(cHistoryEntry aent) {
+            string strOld = mentScreenQ == null ? null : mentScreenQ.Text;
+            string strNew = aent == null ? null : aent.Text;
+            if (strOld == strNew) return;
+            mentScreenQ = aent;
+            mblnPinned = true;
+            Relayout();
+        }
         private readonly Font mfntCaption = new Font("Segoe UI", 8F);
         private cComposeTheme mTheme = cComposeTheme.Named(cComposeTheme.CNST_DEFAULT);
         private Bubble mHover;
@@ -237,7 +266,7 @@ namespace AgentDockStandalone {
             int y = CNST_MARGIN;
             TextFormatFlags flags = TextFlags();
             cHistoryEntry prev = null;
-            foreach (cHistoryEntry entry in mlstEntries) {
+            foreach (cHistoryEntry entry in AllEntries) {
                 Bubble b = new Bubble();
                 b.Entry = entry;
                 b.ShowCaption = prev == null || prev.IsAnswer != entry.IsAnswer;
@@ -550,9 +579,9 @@ namespace AgentDockStandalone {
 
         // Your answer to this question: the next entry's, when the next entry is your answer.
         private string PickedFor(cHistoryEntry aEntry) {
-            int i = mlstEntries.IndexOf(aEntry);
-            if (i < 0 || i + 1 >= mlstEntries.Count) return null;
-            return mlstEntries[i + 1].Answer;
+            int i = AllEntries.IndexOf(aEntry);
+            if (i < 0 || i + 1 >= AllEntries.Count) return null;
+            return AllEntries[i + 1].Answer;
         }
 
         // While a question waits (Story 6875): the note under it saying how to answer, and the
@@ -589,7 +618,7 @@ namespace AgentDockStandalone {
         public void NoteQuestionKey() {
             if (mstrAsking == null || String.IsNullOrEmpty(mstrQCursor)) return;
             cHistoryEntry e = null;
-            for (int i = mlstEntries.Count - 1; i >= 0 && e == null; i--) if (mlstEntries[i].Questions != null) e = mlstEntries[i];
+            for (int i = AllEntries.Count - 1; i >= 0 && e == null; i--) if (AllEntries[i].Questions != null) e = AllEntries[i];
             if (e == null) return;
             foreach (cQuestionItem it in e.Questions) {
                 cQuestionChoice c = CursorChoice(it, mstrQCursor);
@@ -619,9 +648,9 @@ namespace AgentDockStandalone {
         // Whether the newest waiting question has a part with no choices of its own.
         public bool NeedsScreenChoices() {
             if (mstrAsking == null) return false;
-            for (int i = mlstEntries.Count - 1; i >= 0; i--) {
-                if (mlstEntries[i].Questions == null) continue;
-                foreach (cQuestionItem it in mlstEntries[i].Questions) if (it.Choices.Count == 0) return true;
+            for (int i = AllEntries.Count - 1; i >= 0; i--) {
+                if (AllEntries[i].Questions == null) continue;
+                foreach (cQuestionItem it in AllEntries[i].Questions) if (it.Choices.Count == 0) return true;
                 return false;
             }
             return false;
@@ -685,8 +714,8 @@ namespace AgentDockStandalone {
         }
 
         private bool IsNewestQuestion(cHistoryEntry aEntry) {
-            for (int i = mlstEntries.Count - 1; i >= 0; i--)
-                if (mlstEntries[i].Questions != null) return mlstEntries[i] == aEntry;
+            for (int i = AllEntries.Count - 1; i >= 0; i--)
+                if (AllEntries[i].Questions != null) return AllEntries[i] == aEntry;
             return false;
         }
 

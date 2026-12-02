@@ -172,6 +172,27 @@ namespace AgentDockStandalone {
             Save(HidePaneTitleBars, StartAsAdministrator, ShowComposeBox);
         }
 
+        // The text size of the formatted answer popup in percent (Story 6912), set with Smaller /
+        // Larger in the popup.
+        public const string KEY_POPUP_TEXT_SIZE = "PopupTextSize";
+        public const int    CNST_POPUP_TEXT_MIN = 50;
+        public const int    CNST_POPUP_TEXT_MAX = 300;
+
+        public static int PopupTextSize {
+            get {
+                string strValue; int intSize;
+                if (mdicValues.TryGetValue(KEY_POPUP_TEXT_SIZE, out strValue) && Int32.TryParse(strValue, out intSize)
+                        && intSize >= CNST_POPUP_TEXT_MIN && intSize <= CNST_POPUP_TEXT_MAX)
+                    return intSize;
+                return 100;
+            }
+        }
+
+        public static void SavePopupTextSize(int aintSize) {
+            mdicValues[KEY_POPUP_TEXT_SIZE] = Math.Max(CNST_POPUP_TEXT_MIN, Math.Min(CNST_POPUP_TEXT_MAX, aintSize)).ToString();
+            Save(HidePaneTitleBars, StartAsAdministrator, ShowComposeBox);
+        }
+
         // The dock's own compose box with its Send area folded away (Story 6846, the collapse strip
         // at its right edge). Conversation panes remember theirs per place (cPaneThemes).
         public const string KEY_COMPOSE_SEND_HIDDEN = "ComposeSendHidden";
@@ -418,7 +439,11 @@ namespace AgentDockStandalone {
                  + "\r\n"
                  + "# true: the Keys window opens by itself when a pane shows a menu to pick from\r\n"
                  + "#   (/resume, /skills, a question with choices). A check box in the Keys window.\r\n"
-                 + KEY_KEYS_AUTO_OPEN + " = " + (KeysAutoOpen ? "true" : "false") + "\r\n";
+                 + KEY_KEYS_AUTO_OPEN + " = " + (KeysAutoOpen ? "true" : "false") + "\r\n"
+                 + "\r\n"
+                 + "# The text size of the formatted answer popup, in percent. Set with Smaller and Larger\r\n"
+                 + "#   in the popup itself.\r\n"
+                 + KEY_POPUP_TEXT_SIZE + " = " + PopupTextSize + "\r\n";
         }
     }
 }
