@@ -81,6 +81,14 @@
     <Compile Include="cMarkdownHtml.cs" />
     <Compile Include="cConsoleInput.cs" />
     <Compile Include="cComposeBox.cs" />
+    <Compile Include="cSpellChecker.cs" />
+    <Compile Include="cSpellTextBox.cs" />
+    <Compile Include="cQuestionStyle.cs" />
+    <Compile Include="cSlashCommands.cs" />
+    <Compile Include="cSlashScreen.cs" />
+    <Compile Include="fSlashList.cs">
+      <SubType>Form</SubType>
+    </Compile>
     <Compile Include="cBubbleStyle.cs" />
     <Compile Include="cClearMarks.cs" />
     <Compile Include="cComposeTheme.cs" />

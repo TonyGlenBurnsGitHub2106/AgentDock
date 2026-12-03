@@ -172,6 +172,19 @@ namespace AgentDockStandalone {
             Save(HidePaneTitleBars, StartAsAdministrator, ShowComposeBox);
         }
 
+        // Spell checking in the compose box and every conversation pane's box (Story 6911). On by
+        // default. Windows' own spell checker, so nothing to install.
+        public const string KEY_SPELL_CHECK = "SpellCheck";
+
+        public static bool SpellCheck {
+            get { return ReadBool(KEY_SPELL_CHECK, true); }
+        }
+
+        public static void SaveSpellCheck(bool ablnOn) {
+            mdicValues[KEY_SPELL_CHECK] = ablnOn ? "true" : "false";
+            Save(HidePaneTitleBars, StartAsAdministrator, ShowComposeBox);
+        }
+
         // The text size of the formatted answer popup in percent (Story 6912), set with Smaller /
         // Larger in the popup.
         public const string KEY_POPUP_TEXT_SIZE = "PopupTextSize";
@@ -440,6 +453,10 @@ namespace AgentDockStandalone {
                  + "# true: the Keys window opens by itself when a pane shows a menu to pick from\r\n"
                  + "#   (/resume, /skills, a question with choices). A check box in the Keys window.\r\n"
                  + KEY_KEYS_AUTO_OPEN + " = " + (KeysAutoOpen ? "true" : "false") + "\r\n"
+                 + "\r\n"
+                 + "# true: misspelled words in the compose box get a red wavy underline, with suggestions\r\n"
+                 + "#   on right-click (Windows' own spell checker). Settings -> Check Spelling.\r\n"
+                 + KEY_SPELL_CHECK + " = " + (SpellCheck ? "true" : "false") + "\r\n"
                  + "\r\n"
                  + "# The text size of the formatted answer popup, in percent. Set with Smaller and Larger\r\n"
                  + "#   in the popup itself.\r\n"

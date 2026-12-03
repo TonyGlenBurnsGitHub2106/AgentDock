@@ -121,6 +121,7 @@ there instead.
 ### Settings
 - **Show Compose Box**, **Agent Dock Settings...**, **Open Config Folder**, **Update Agent Dock**: see **Settings** above.
 - **Conversation Panes**: see **Conversation panes** below.
+- **Check Spelling**: see **The compose box** below.
 - **Hide Working Notes**, **Palette**, **Compose Box Theme**, **Bubble Style**, **Pane Theme**: see **The compose box** below.
 
 ### Help
@@ -147,6 +148,16 @@ Ctrl+C, Ctrl+V, Ctrl+Z. The usual keys move and select: Ctrl+Left / Right by wor
 Ctrl+Home / End, and with Shift each of them selects (Ctrl+Shift+Left selects a word, Ctrl+Shift+End
 to the end).
 
+- **Spelling** is checked as you write, by Windows' own spell checker (the one Edge and Notepad
+  use, so nothing to install). A misspelled word gets a red wavy underline once you move past it.
+  **Right-click** it for Windows' suggestions (pick one to put it in; Ctrl+Z takes it back),
+  **Add to dictionary** (Windows' dictionary, shared with your other apps) or **Ignore** (until
+  the dock closes). A word written twice ("the the") is marked too, with **Delete repeated word**.
+  Things that are not prose are left alone: a slash command, file names, paths, web addresses,
+  words with digits or code marks, ALL CAPS and camelCase names. Turn it off or on with
+  **Settings -> Check Spelling** (on by default). It works in every conversation pane's box too.
+  Grammar is not checked: Windows has no grammar checker a program can use, and the ones that
+  exist need an install.
 - **Enter** (or **Send**) types the prompt into the agent of the pane you last clicked and sends
   it. The box empties and is ready for the next one.
 - **Slash commands:** type **/** as the first thing in the box and the agent's own command list

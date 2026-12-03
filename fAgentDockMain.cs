@@ -1268,6 +1268,22 @@ namespace AgentDockStandalone {
                     + (strProblem == null ? "" : " Not remembered: " + strProblem);
             };
             mnuSettings.DropDownItems.Add(mnuHideNotes);
+            // Check Spelling (Story 6911): red wavy underlines and right-click suggestions in every
+            // compose box, from Windows' own spell checker.
+            ToolStripMenuItem mnuSpell = new ToolStripMenuItem("Check &Spelling");
+            mnuSpell.ToolTipText = "Underline misspelled words in the compose box and offer suggestions on right-click. Remembered.";
+            mnuSpell.Checked = cDockSettings.SpellCheck;
+            mnuSpell.Click += delegate {
+                bool blnOn = !cDockSettings.SpellCheck;
+                string strProblem = null;
+                try { cDockSettings.SaveSpellCheck(blnOn); } catch (Exception ex) { strProblem = ex.Message; }
+                mnuSpell.Checked = blnOn;
+                cSpellChecker.RaiseChanged();
+                string strMsg = blnOn ? "Spelling is checked as you write." : "Spelling is not checked.";
+                if (blnOn && !cSpellChecker.Available) strMsg = "Windows has no spell checker for this language here, so nothing is checked.";
+                this.tslStatus.Text = strMsg + (strProblem == null ? "" : " Not remembered: " + strProblem);
+            };
+            mnuSettings.DropDownItems.Add(mnuSpell);
             // The Palette (Story 6846): try colors, bubbles and fonts, then save for all or one pane.
             ToolStripMenuItem mnuPalette = new ToolStripMenuItem("Pa&lette");
             mnuPalette.ToolTipText = "Try colors, bubbles and fonts with a live preview, then save them for all panes or one.";

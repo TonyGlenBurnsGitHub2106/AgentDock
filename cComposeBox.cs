@@ -21,7 +21,7 @@ namespace AgentDockStandalone {
         // The pause between typing the text and pressing Enter (see cConsoleInput).
         private const int CNST_ENTER_DELAY_MS = 150;
 
-        private readonly TextBox txtPrompt = new TextBox();
+        private readonly cSpellTextBox txtPrompt = new cSpellTextBox();   // spell checked (Story 6911)
         private readonly Button  btnSend   = new Button();
         private readonly Button  btnAnswer = new Button();
         private readonly Button  btnCopy   = new Button();
