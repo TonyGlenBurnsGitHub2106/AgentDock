@@ -132,16 +132,46 @@ namespace AgentDockStandalone {
                 });
             this.Controls.Add(mGrid);
 
-            MdiClient mdi = null;
-            foreach (Control c in this.Controls) { if (c is MdiClient) mdi = (MdiClient)c; }
-            if (mdi != null) {
-                this.Controls.SetChildIndex(mGrid, 0);
-                this.Controls.SetChildIndex(mdi, 1);
-                this.Controls.SetChildIndex(msplCompose, 2);
-                this.Controls.SetChildIndex(mCompose, 3);
-            }
+            KeepComposeOrder();   // Story 7017: also checked on every layout from here on
             mCompose.SetShown(cDockSettings.ShowComposeBox);
             msplCompose.Visible = mCompose.Visible;
+        }
+
+        // Story 7017 (Tony: "I used to be able to grab the upper border with the mouse and size it.
+        // It no longer works."): his running dock had the bar BELOW the compose box, between it
+        // and the status bar, so dragging it moved nothing. Docking follows the order of
+        // this.Controls, and something at run time (not found: a fresh dock is right, and every
+        // mode switch tried kept it right) had put the bar behind the box. So every layout checks
+        // the order and puts it back: the pane area, then the bar, then the box.
+        private bool mblnFixingOrder;
+
+        protected override void OnLayout(LayoutEventArgs levent) {
+            if (!mblnFixingOrder) KeepComposeOrder();
+            base.OnLayout(levent);
+        }
+
+        private void KeepComposeOrder() {
+            if (mCompose == null || msplCompose == null || mGrid == null) return;
+            MdiClient mdi = null;
+            foreach (Control c in this.Controls) { if (c is MdiClient) mdi = (MdiClient)c; }
+            if (mdi == null) return;
+            // Front to back: the grid, the pane area, the bar, the box, then the rest (the
+            // status bar and the menu, docked first so they stay outermost).
+            Control[] aOrder = new Control[] { mGrid, mdi, msplCompose, mCompose };
+            bool blnRight = true;
+            for (int i = 0; i < aOrder.Length; i++) {
+                if (this.Controls.GetChildIndex(aOrder[i], false) != i) { blnRight = false; break; }
+            }
+            if (blnRight) return;
+            mblnFixingOrder = true;
+            this.SuspendLayout();
+            try {
+                // Each one set in turn leaves the ones before it where they are.
+                for (int i = 0; i < aOrder.Length; i++) this.Controls.SetChildIndex(aOrder[i], i);
+            } finally {
+                this.ResumeLayout(false);
+                mblnFixingOrder = false;
+            }
         }
 
         private cConversationGrid mGrid;
@@ -177,11 +207,20 @@ namespace AgentDockStandalone {
         private void ToggleConversationPanes() {
             bool blnOn = !mblnConversationPanes;
             string strProblem = null;
-            try { cDockSettings.SaveConversationPanes(blnOn); } catch (Exception ex) { strProblem = ex.Message; }
+            // Story 7017 (Tony: "if I check conversations, then compose should uncheck"): one or the
+            // other, so turning conversation panes on turns Show Compose Box off, and it stays off
+            // when they end.
+            bool blnComposeOff = blnOn && cDockSettings.ShowComposeBox;
+            try {
+                if (blnComposeOff) cDockSettings.Save(cDockSettings.HidePaneTitleBars, cDockSettings.StartAsAdministrator, false);
+                cDockSettings.SaveConversationPanes(blnOn);
+            } catch (Exception ex) { strProblem = ex.Message; }
+            if (blnComposeOff) mnuShowCompose.Checked = false;
             ApplyConversationPanes(blnOn);
             this.tslStatus.Text = (blnOn
                     ? "Conversation panes: each terminal shows as its conversation. The terminals keep running."
                     : "The terminals are back.")
+                + (blnComposeOff ? " Show Compose Box is off." : "")
                 + (strProblem == null ? "" : " Not remembered: " + strProblem);
         }
 
@@ -356,7 +395,15 @@ namespace AgentDockStandalone {
                 UpdateStatus();
             }
             // Conversation panes were on when the dock last closed (Story 6846).
-            if (cDockSettings.ConversationPanes) ApplyConversationPanes(true);
+            if (cDockSettings.ConversationPanes) {
+                // Story 7017: one or the other. A config from before then may have both on:
+                // conversation panes win, as they always did on screen, and the menu says so.
+                if (cDockSettings.ShowComposeBox) {
+                    try { cDockSettings.Save(cDockSettings.HidePaneTitleBars, cDockSettings.StartAsAdministrator, false); } catch { }
+                    if (mnuShowCompose != null) mnuShowCompose.Checked = false;
+                }
+                ApplyConversationPanes(true);
+            }
         }
 
         protected override void OnFormClosed(FormClosedEventArgs e) {
@@ -1410,9 +1457,20 @@ namespace AgentDockStandalone {
             } catch (Exception ex) {
                 strProblem = ex.Message;
             }
+            // Story 7017 (Tony: "If I check compose, then conversations should uncheck"): the two
+            // are one or the other, so showing the box ends conversation panes.
+            bool blnEnded = blnShow && mblnConversationPanes && EndConversationPanesForCompose();
             ApplyComposeBox(blnShow);
             this.tslStatus.Text = (blnShow ? "Compose box shown." : "Compose box hidden.")
+                + (blnEnded ? " Conversation panes are off." : "")
                 + (strProblem == null ? "" : " Not remembered: " + strProblem);
+        }
+
+        // Turns conversation panes off (and remembers it) because the compose box was turned on.
+        private bool EndConversationPanesForCompose() {
+            try { cDockSettings.SaveConversationPanes(false); } catch { /* not remembered, no harm */ }
+            ApplyConversationPanes(false);
+            return true;
         }
 
         private void ApplyComposeBox(bool ablnShow) {
@@ -1441,6 +1499,8 @@ namespace AgentDockStandalone {
                 if (mPanes != null) mPanes.ReTile();
             }
             bool blnCompose = cDockSettings.ShowComposeBox;
+            // Story 7017: the compose box and conversation panes are one or the other.
+            if (blnCompose && !blnWasCompose && mblnConversationPanes) EndConversationPanesForCompose();
             if (blnCompose != blnWasCompose) ApplyComposeBox(blnCompose);
             this.tslStatus.Text = "Settings saved.";
             bool blnAdmin = cDockSettings.StartAsAdministrator;

@@ -59,6 +59,8 @@ to restart the dock right away; your open panes keep running and come back in.
 
 **Settings -> Show Compose Box** turns the compose box on or off in one click, no dialog. The tick
 shows whether it is on, and the dock remembers it.
+The compose box and **Conversation Panes** are one or the other: ticking one unticks the other.
+Conversation panes each have their own box, so the dock's box is not needed while they are on.
 
 **Settings -> Update Agent Dock** gets the newest version. The dock asks first, and the question
 says which version you are on now. Then:
@@ -312,7 +314,7 @@ administrator can only be reached while the dock itself runs as administrator.
 ## Conversation panes
 
 **Settings -> Conversation Panes** hides every terminal and shows each one as its conversation
-instead: one conversation pane per terminal, in the dock's pane order. Each has its own text box,
+instead: one conversation pane per terminal, in the dock's pane order. Turning them on unticks **Show Compose Box**, and ticking Show Compose Box turns them off. Each has its own text box,
 Send, Popup Answer, Copy, Clear Screen and Keys, and sends only to its own terminal. Its header shows the
 pane's number and name on its tab's color and **Thinking...** or **Idle**, and has these buttons:
 
