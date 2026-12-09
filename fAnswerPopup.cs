@@ -18,9 +18,24 @@ namespace AgentDockStandalone {
     // Copy puts the selection on the clipboard, or the whole text (with any edits) when nothing is
     // selected. Nothing typed here goes anywhere else unless Resend is pressed. Closes with Close,
     // the X, or Escape. Escape asks first once the text has been changed.
+    //
+    // Sepia (Story 7034, Tony: "make the popup on compose pop up as a sepia modal, with a little
+    // larger font by default"): the window wears Leonardo's sepia sheet (the Record View's palette:
+    // paper, ink, rule, accent) whatever the Windows colors are, with a heading of what it holds,
+    // and every font a step larger than the dock's own.
     internal sealed class fAnswerPopup : Form {
 
-        private const int CNST_BASE_TEXT_PX = 16;   // the page's text size at 100% and 96 dpi
+        private const int CNST_BASE_TEXT_PX = 19;   // the page's text size at 100% and 96 dpi (was 16, Story 7034)
+
+        // Leonardo's sepia sheet (LeonardoWeb .ed-rview / .ed-modal).
+        private static readonly Color CLR_PAPER  = ColorTranslator.FromHtml("#F7F0DF");
+        private static readonly Color CLR_INK    = ColorTranslator.FromHtml("#3B3323");
+        private static readonly Color CLR_RULE   = ColorTranslator.FromHtml("#D8C9A6");
+        private static readonly Color CLR_LABEL  = ColorTranslator.FromHtml("#6F6144");
+        private static readonly Color CLR_FIELD  = ColorTranslator.FromHtml("#FFFDF7");
+        private static readonly Color CLR_ACCENT = ColorTranslator.FromHtml("#9A6B2F");
+        private static readonly Color CLR_BAND   = ColorTranslator.FromHtml("#F3EAD6");
+        private static readonly Color CLR_HOVER  = ColorTranslator.FromHtml("#EFE4C8");
 
         private readonly TextBox    txtAnswer   = new TextBox();
         private readonly WebBrowser wbView      = new WebBrowser();
@@ -49,6 +64,9 @@ namespace AgentDockStandalone {
             this.KeyPreview    = true;
             this.Icon          = null;
             this.ShowIcon      = false;
+            this.BackColor     = CLR_PAPER;
+            this.ForeColor     = CLR_INK;
+            this.Font          = new Font("Segoe UI", 10.5F);   // a step up from the dock's 9 pt (Story 7034)
 
             // Long answers want room: most of the screen's height, a readable width. Sized from
             // the screen, never fixed pixels (the dock runs at 100% to 150% scaling).
@@ -65,7 +83,10 @@ namespace AgentDockStandalone {
             txtAnswer.WordWrap      = true;
             txtAnswer.ScrollBars    = ScrollBars.Vertical;
             txtAnswer.Dock          = DockStyle.Fill;
-            txtAnswer.Font          = new Font("Consolas", 10F);
+            txtAnswer.Font          = new Font("Consolas", 12F);
+            txtAnswer.BackColor     = CLR_FIELD;
+            txtAnswer.ForeColor     = CLR_INK;
+            txtAnswer.BorderStyle   = BorderStyle.None;
             txtAnswer.MaxLength     = 0;
             txtAnswer.Text          = (astrAnswer ?? "").Replace("\r\n", "\n").Replace('\r', '\n').Replace("\n", "\r\n");
             txtAnswer.TextChanged  += delegate { mblnEdited = true; };
@@ -98,9 +119,28 @@ namespace AgentDockStandalone {
             mnuView.Items.Add(miEdit);
 
             Panel pnlButtons = new Panel();
-            pnlButtons.Dock    = DockStyle.Bottom;
-            pnlButtons.Height  = this.Font.Height * 2 + 16;
-            pnlButtons.Padding = new Padding(8, 6, 8, 6);
+            pnlButtons.Dock      = DockStyle.Bottom;
+            pnlButtons.Height    = this.Font.Height * 2 + 16;
+            pnlButtons.Padding   = new Padding(8, 7, 8, 6);
+            pnlButtons.BackColor = CLR_BAND;
+            pnlButtons.Paint    += delegate(object s, PaintEventArgs e) {
+                using (Pen pen = new Pen(CLR_RULE)) e.Graphics.DrawLine(pen, 0, 0, pnlButtons.Width, 0);
+            };
+
+            // The sheet's heading: what it holds, and from which pane, over a rule.
+            Label lblHead = new Label();
+            lblHead.Dock      = DockStyle.Top;
+            lblHead.Text      = astrKind + ": " + astrTitle;
+            lblHead.Font      = new Font("Segoe UI", 13F, FontStyle.Bold);
+            lblHead.ForeColor = CLR_INK;
+            lblHead.BackColor = CLR_PAPER;
+            lblHead.AutoEllipsis = true;
+            lblHead.TextAlign = ContentAlignment.MiddleLeft;
+            lblHead.Padding   = new Padding(this.Font.Height, 0, this.Font.Height, 0);
+            lblHead.Height    = lblHead.Font.Height * 2 + 4;
+            lblHead.Paint    += delegate(object s, PaintEventArgs e) {
+                using (Pen pen = new Pen(CLR_RULE)) e.Graphics.DrawLine(pen, 0, lblHead.Height - 1, lblHead.Width, lblHead.Height - 1);
+            };
 
             SetUpButton(btnClose, "Close", "", delegate { this.Close(); });
             SetUpButton(btnCopy, "Copy", "Copy what is selected, or the whole text when nothing is.", delegate { CopyAll(); });
@@ -118,7 +158,7 @@ namespace AgentDockStandalone {
 
             lblStatus.Dock      = DockStyle.Fill;
             lblStatus.TextAlign = ContentAlignment.MiddleLeft;
-            lblStatus.ForeColor = SystemColors.GrayText;
+            lblStatus.ForeColor = CLR_LABEL;
 
             // Docking works from the last added inward, so the last added sits at the edge:
             // Smaller and Larger at the left, then View, Resend, Copy and Close at the right.
@@ -136,8 +176,16 @@ namespace AgentDockStandalone {
             pnlButtons.Controls.Add(Gap(DockStyle.Right));
             pnlButtons.Controls.Add(btnClose);
 
-            this.Controls.Add(wbView);
-            this.Controls.Add(txtAnswer);
+            // The text box sits inside a margin of paper, so it reads as a field on the sheet.
+            Panel pnlText = new Panel();
+            pnlText.Dock      = DockStyle.Fill;
+            pnlText.BackColor = CLR_PAPER;
+            pnlText.Padding   = new Padding(this.Font.Height / 2);
+            pnlText.Controls.Add(wbView);
+            pnlText.Controls.Add(txtAnswer);
+
+            this.Controls.Add(pnlText);
+            this.Controls.Add(lblHead);
             this.Controls.Add(pnlButtons);
             this.CancelButton = null;   // Escape is handled below, so edits are not lost to it
         }
@@ -148,11 +196,19 @@ namespace AgentDockStandalone {
             abtn.Width = Math.Max(TextRenderer.MeasureText("Edit Text", this.Font).Width,
                                   TextRenderer.MeasureText(astrText, this.Font).Width) + this.Font.Height * 2;
             abtn.Click += aevtClick;
+            abtn.FlatStyle = FlatStyle.Flat;
+            abtn.FlatAppearance.BorderColor        = CLR_RULE;
+            abtn.FlatAppearance.MouseOverBackColor = CLR_HOVER;
+            abtn.FlatAppearance.MouseDownBackColor = CLR_RULE;
+            abtn.BackColor = CLR_PAPER;
+            abtn.ForeColor = CLR_INK;
+            abtn.UseVisualStyleBackColor = false;
             if (astrTip.Length > 0) mtip.SetToolTip(abtn, astrTip);
         }
 
         private Panel Gap(DockStyle aeDock) {
             Panel pnl = new Panel();
+            pnl.BackColor = CLR_BAND;
             pnl.Width = Math.Max(6, this.Font.Height / 2);
             pnl.Dock  = aeDock;
             return pnl;
@@ -190,7 +246,7 @@ namespace AgentDockStandalone {
 
         private void Render() {
             mintRenders++;
-            wbView.DocumentText = cMarkdownHtml.Page(txtAnswer.Text, SystemColors.Window, SystemColors.WindowText, SystemColors.HotTrack);
+            wbView.DocumentText = cMarkdownHtml.Page(txtAnswer.Text, CLR_PAPER, CLR_INK, CLR_ACCENT);
         }
 
         private void OnDocumentCompleted(object sender, WebBrowserDocumentCompletedEventArgs e) {

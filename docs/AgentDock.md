@@ -370,7 +370,9 @@ close").
 ## Popups and Resend
 
 **Popup Answer** and a bubble's right-click **Popup** open the whole message in a large window.
-This is the way to read a long answer, since a bubble shows only the start of one.
+This is the way to read a long answer, since a bubble shows only the start of one. The window is
+a sepia sheet, warm paper and dark ink whatever your Windows colors are, headed by what it holds
+and which pane it came from, and its text is a size larger than the rest of the dock.
 
 - **An answer opens formatted**, like a document: headings, bold, bullet and numbered lists,
   tables, code blocks and quotes are drawn as such, in a column that is easy to read. Links open
