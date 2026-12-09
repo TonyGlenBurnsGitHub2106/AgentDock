@@ -234,7 +234,17 @@ namespace AgentDockStandalone {
             mblnPinned = IsAtBottom();
         }
 
+        // Ctrl + mouse wheel grows or shrinks the conversation's text, like Chrome (Story 7035),
+        // instead of scrolling.
+        public event Action<int> CtrlWheel;
+
         protected override void OnMouseWheel(MouseEventArgs e) {
+            if (CtrlWheel != null && (Control.ModifierKeys & Keys.Control) == Keys.Control) {
+                HandledMouseEventArgs hme = e as HandledMouseEventArgs;
+                if (hme != null) hme.Handled = true;
+                CtrlWheel(e.Delta);
+                return;
+            }
             base.OnMouseWheel(e);
             mblnPinned = IsAtBottom();
         }

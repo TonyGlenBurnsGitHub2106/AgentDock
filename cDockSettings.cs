@@ -236,6 +236,13 @@ namespace AgentDockStandalone {
             Save(HidePaneTitleBars, StartAsAdministrator, ShowComposeBox);
         }
 
+        // The compose box's font for every pane that follows the global look (Story 7035, Ctrl +
+        // wheel in the dock's own box).
+        public static void SavePromptFont(string astrName) {
+            mdicValues[KEY_PROMPT_FONT] = cConversationFont.Named(astrName).Name;
+            Save(HidePaneTitleBars, StartAsAdministrator, ShowComposeBox);
+        }
+
         // The compose box's font, where prompts are written (Story 6846, Tony: "fonts, for both
         // the prompt/compose pane and the output panes"). Consolas 10, the box's font before.
         public const string KEY_PROMPT_FONT = "PromptFont";

@@ -143,7 +143,17 @@ namespace AgentDockStandalone {
             return intCaret >= aissue.Start && intCaret <= aissue.Start + aissue.Length;
         }
 
+        // Ctrl + mouse wheel (Story 7035, Tony: "could the compose font grow as it does in chrome,
+        // if I press CTRL + scroll and shrink if I scroll backwards?"): raised with the wheel's
+        // delta (positive = away from you = larger) instead of scrolling. With no handler, the
+        // box scrolls as before.
+        public event Action<int> CtrlWheel;
+
         protected override void WndProc(ref Message m) {
+            if (m.Msg == WM_MOUSEWHEEL && CtrlWheel != null && (Control.ModifierKeys & Keys.Control) == Keys.Control) {
+                CtrlWheel((short)(((long)m.WParam >> 16) & 0xFFFF));
+                return;
+            }
             if (m.Msg == WM_CONTEXTMENU && mblnEnabled && ShowSpellMenu(m.LParam)) return;
             base.WndProc(ref m);
             if (m.Msg == WM_PAINT) {

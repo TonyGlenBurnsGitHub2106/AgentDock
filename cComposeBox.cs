@@ -266,6 +266,9 @@ namespace AgentDockStandalone {
             vwLive.QuestionChoiceClicked += new Action<cQuestionItem, int>(PickByClick);   // Story 6886
             vwLive.AskingNoteClicked += new Action(SubmitByClick);
             vwLive.Status        += delegate(string astr) { mactStatus(astr); };
+            // Ctrl + wheel grows or shrinks the text, like Chrome (Story 7035).
+            txtPrompt.CtrlWheel  += delegate(int aintDelta) { ZoomFont(true, aintDelta); };
+            vwLive.CtrlWheel     += delegate(int aintDelta) { ZoomFont(false, aintDelta); };
             splPrompt.Dock      = DockStyle.Bottom;
             splPrompt.Height    = 5;
             splPrompt.MinSize   = 34;
@@ -664,6 +667,47 @@ namespace AgentDockStandalone {
             txtPrompt.Font = fontPrompt.Create();
             if (fntOld != null && fntOld != txtPrompt.Font) fntOld.Dispose();
             ApplyTheme(theme);
+        }
+
+        // Ctrl + wheel (Story 7035, Tony: "could the compose font grow as it does in chrome, if I
+        // press CTRL + scroll and shrink if I scroll backwards?"). Over the text box it steps the
+        // prompt font, over the conversation the conversation font, one size of
+        // cConversationFont.Sizes per notch (a touchpad's small deltas add up to a notch). It is
+        // kept where that look already lives: a conversation pane's own place, a pane that has
+        // its own font, else the dock's global font. Remembered, like a Theme Viewer pick.
+        private int mintWheelPrompt, mintWheelConversation;
+
+        private void ZoomFont(bool ablnPrompt, int aintDelta) {
+            int intSum = (ablnPrompt ? mintWheelPrompt : mintWheelConversation) + aintDelta;
+            int intSteps = intSum / 120;
+            intSum -= intSteps * 120;
+            if (ablnPrompt) mintWheelPrompt = intSum; else mintWheelConversation = intSum;
+            if (intSteps == 0) return;
+
+            fAgentAbsorbedTerminal pane = mfncTarget();
+            IntPtr hwnd = pane == null ? IntPtr.Zero : pane.AbsorbedHwnd;
+            cConversationFont font = ablnPrompt ? cPaneThemes.PromptFontFor(hwnd) : cPaneThemes.FontFor(hwnd);
+            float fltSize = font.Size;
+            for (int i = 0; i < Math.Abs(intSteps); i++) fltSize = cConversationFont.NextSize(fltSize, intSteps);
+            if (Math.Abs(fltSize - font.Size) < 0.01F) {
+                mactStatus((intSteps > 0 ? "Largest" : "Smallest") + " size already: " + cConversationFont.SizeText(fltSize) + " pt.");
+                return;
+            }
+            string strNew = font.WithSize(fltSize).Name;
+            string strOwn = ablnPrompt ? cPaneThemes.PromptFontOverride(hwnd) : cPaneThemes.FontOverride(hwnd);
+            bool blnThisPane = hwnd != IntPtr.Zero && (IsCard || strOwn != null);
+            string strProblem = null;
+            if (blnThisPane) {
+                strProblem = ablnPrompt ? cPaneThemes.SetPromptFont(hwnd, strNew) : cPaneThemes.SetFont(hwnd, strNew);
+            } else {
+                try {
+                    if (ablnPrompt) cDockSettings.SavePromptFont(strNew); else cDockSettings.SaveConversationFont(strNew);
+                } catch (Exception ex) { strProblem = ex.Message; }
+                cPaneThemes.RaiseChanged();
+            }
+            RefreshTheme();
+            mactStatus((ablnPrompt ? "Prompt" : "Conversation") + " text " + cConversationFont.SizeText(fltSize) + " pt"
+                + (blnThisPane ? " in " + pane.Text : "") + "." + (strProblem == null ? "" : " Not remembered: " + strProblem));
         }
 
         private cConversationFont mFont = cConversationFont.Named(cConversationFont.CNST_DEFAULT);

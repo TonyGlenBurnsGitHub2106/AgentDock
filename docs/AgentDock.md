@@ -263,8 +263,13 @@ to the end).
   Synthwave), **Bubbles** (21 styles from plain to fancy: Plain, Notebook, Minimal, Compact, Boxed,
   Classic, the default, Roomy, Outline, Dashed, Soft, Pill, Accent, Double, Chat, Solid, Card,
   Shadowed, Glow, Neon, Comic and Fancy), **Font** (the conversation's letters) and **Prompt Font**
-  (the compose box's letters). Each font comes with a **size**, from 7 to 24 points: picking a font
+  (the compose box's letters). Each font comes with a **size**, from 7 to 36 points: picking a font
   puts its usual size in the Size list under it, and any other size can be picked from there.
+- **Ctrl + mouse wheel changes the text size, as in a web browser.** Hold Ctrl and roll the wheel
+  away from you to make the text larger, toward you to make it smaller, one size per notch. Over the
+  box where you type, it changes the Prompt Font. Over the conversation, it changes the Font. The
+  new size is remembered: a conversation pane keeps it for its own place, a pane with a font of its
+  own keeps it for that pane, and otherwise it becomes the global size. The status bar shows the size.
   Colors and bubbles are also on the Settings menu as **Compose Box Theme** and **Bubble Style**.
 - **Settings -> Palette** is where to try them: four lists, a Size list under each font list, and a live preview of a short
   conversation. Step through a list with the arrow keys and the preview changes at once. Pick

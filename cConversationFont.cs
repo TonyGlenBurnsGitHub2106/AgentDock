@@ -41,7 +41,18 @@ namespace AgentDockStandalone {
 
         // The sizes offered beside each font (Tony: "pick font and font size, not just font").
         public static readonly float[] Sizes = new float[] { 7F, 7.5F, 8F, 8.5F, 9F, 9.5F, 9.75F, 10F, 10.5F, 11F,
-            11.5F, 12F, 13F, 14F, 15F, 16F, 18F, 20F, 22F, 24F };
+            11.5F, 12F, 13F, 14F, 15F, 16F, 18F, 20F, 22F, 24F, 26F, 28F, 32F, 36F };
+
+        // The next size up (aintDir > 0) or down from afltSize in Sizes, for Ctrl + wheel
+        // (Story 7035). The same size at either end of the list.
+        public static float NextSize(float afltSize, int aintDir) {
+            if (aintDir > 0) {
+                foreach (float f in Sizes) if (f > afltSize + 0.01F) return f;
+            } else if (aintDir < 0) {
+                for (int i = Sizes.Length - 1; i >= 0; i--) if (Sizes[i] < afltSize - 0.01F) return Sizes[i];
+            }
+            return afltSize;
+        }
 
         // The name of the font in the list, without a size of its own ("Georgia" for "Georgia, 14pt").
         public string BaseName { get { int i = Name.IndexOf(CNST_SIZE_SEP); return i < 0 ? Name : Name.Substring(0, i); } }
