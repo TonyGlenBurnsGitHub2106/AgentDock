@@ -221,7 +221,12 @@ to the end).
   with a check mark. Once you have answered, your pick is marked among the choices too. While the
   question waits it stays in the conversation in its style, with a note under it: pick with the
   arrows and Enter while the box is empty (they go to the terminal, and the choice its cursor is
-  on gets a ring), or type your answer in the box and press Enter. A Copilot question can be a
+  on gets a ring), or type your answer in the box and press **Ctrl+Enter**. A question that takes
+  free text (no choices) takes what you type with plain Enter. **A message you send while a question
+  with choices waits** is held, not lost: it shows in the conversation marked "Waits until the question
+  is answered", and goes by itself, as your message, the moment the question is answered. (Before,
+  the question swallowed it and it sat at the bottom of the conversation for half an hour.) A message
+  that never reached the agent is also taken off the conversation as soon as a later one arrives. A Copilot question can be a
   small form with several parts: each part shows as its own question, a yes or no part shows Yes
   and No as its choices, and a part where you may pick several is marked as such.
 - **Question styles**: Settings -> Palette has a **Questions** list beside Bubbles. **Card** (the

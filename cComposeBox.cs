@@ -744,7 +744,11 @@ namespace AgentDockStandalone {
             public string   Text;
             public int      SeenBefore;     // how many prompts with this text the record held when it was sent
             public DateTime At;
+            // Story 7039: not typed yet. Sent while the pane waited on a question with fixed
+            // choices, so it waits here and goes, as a message, once the question is answered.
+            public bool     Held;
         }
+        private const string CNST_HELD_NOTE = "(Waits until the question is answered, then goes by itself.)\r\n\r\n";
         private readonly List<cPending> mlstPending = new List<cPending>();
         private const int CNST_PENDING_MINUTES = 30;
 
@@ -773,18 +777,84 @@ namespace AgentDockStandalone {
             if (mfncTarget() == apane && mlstLiveRaw != null) vwLive.SetEntries(Shown(mlstLiveRaw), true);
         }
 
+        // ---- Story 7039: hold a message while the pane waits on a question with fixed choices ----
+
+        private readonly Dictionary<IntPtr, int> mdicPaneState = new Dictionary<IntPtr, int>();   // the last state read, per pane
+        private bool mblnSendingHeld;
+
+        // True when the pane is waiting on a question whose every part is a list of choices. A
+        // question with a free-text part (or one we cannot read) takes what is typed as its answer.
+        private bool HoldsMessages(fAgentAbsorbedTerminal apane) {
+            int intState;
+            if (apane == null || !mdicPaneState.TryGetValue(apane.AbsorbedHwnd, out intState) || intState != cAgentHistory.CNST_ASKING) return false;
+            if (mhwndScreenQ == apane.AbsorbedHwnd) return true;            // a numbered menu read off the screen
+            if (mfrmLivePane != apane || mlstLiveRaw == null) return false;  // no record to read: let it go as before
+            for (int i = mlstLiveRaw.Count - 1; i >= 0; i--) {
+                cHistoryEntry e = mlstLiveRaw[i];
+                if (e.Questions == null) continue;
+                if (e.Answer != null || e.Questions.Count == 0) return false;
+                foreach (cQuestionItem q in e.Questions) if (q.Choices.Count == 0) return false;
+                return true;
+            }
+            return false;
+        }
+
+        // The pane is no longer asking: its held messages go, one at a time, each typed and then
+        // Entered like Send, and each then waits for the record like any sent message.
+        private void SendHeld(fAgentAbsorbedTerminal apane) {
+            if (mblnSendingHeld || mblnSending || apane == null || apane.IsDisposed) return;
+            cPending p = mlstPending.Find(delegate(cPending x) { return x.Held && x.Hwnd == apane.AbsorbedHwnd; });
+            if (p == null) return;
+            IntPtr hwnd = apane.AbsorbedHwnd;
+            string strProblem = cConsoleInput.TypeText(hwnd, p.Text);
+            if (strProblem != null) { mactStatus("A waiting message was not sent yet: " + strProblem); return; }
+            mblnSendingHeld = true;
+            Timer t = new Timer();
+            t.Interval = CNST_ENTER_DELAY_MS;
+            t.Tick += delegate {
+                t.Stop();
+                t.Dispose();
+                string strEnter = cConsoleInput.PressEnter(hwnd);
+                mblnSendingHeld = false;
+                if (strEnter != null) { mactStatus("A waiting message was typed, but Enter did not reach the pane: " + strEnter); return; }
+                p.Held = false;
+                p.At = DateTime.Now;
+                p.SeenBefore = mfrmLivePane == apane ? PromptsLike(mlstLiveRaw, p.Key) : 0;
+                mactStatus("The question was answered: sent your waiting message to " + apane.Text + ".");
+                if (mblnLive && mfncTarget() == apane && mlstLiveRaw != null) vwLive.SetEntries(Shown(mlstLiveRaw), true);
+                if (mlstPending.Exists(delegate(cPending x) { return x.Held && x.Hwnd == hwnd; })) {
+                    Timer tNext = new Timer();                  // the next one a moment later, in order
+                    tNext.Interval = 800;
+                    tNext.Tick += delegate { tNext.Stop(); tNext.Dispose(); SendHeld(apane); };
+                    tNext.Start();
+                }
+            };
+            t.Start();
+        }
+
         private string   mstrQuestionSeen;     // the waiting question last seen at the end, and when
         private DateTime mdtQuestionSeen;
 
         private List<cHistoryEntry> WithPending(fAgentAbsorbedTerminal apane, List<cHistoryEntry> alstRaw, List<cHistoryEntry> alstShown) {
             if (mlstPending.Count == 0 || apane == null) return alstShown;
             List<cHistoryEntry> lstOut = alstShown;
+            // Story 7039: the agent records prompts in the order it takes them. So once a sent
+            // message is in the record, any message sent BEFORE it to the same pane that is still
+            // not in the record never arrived (a question form swallowed it, Rex found): it is taken
+            // off the screen instead of sitting at the bottom for half an hour. Held ones were never
+            // typed, so they are left alone.
+            DateTime dtNewestArrived = DateTime.MinValue;
             for (int i = mlstPending.Count - 1; i >= 0; i--) {
                 cPending p = mlstPending[i];
-                if ((DateTime.Now - p.At).TotalMinutes > CNST_PENDING_MINUTES) { mlstPending.RemoveAt(i); continue; }
-                if (p.Hwnd != apane.AbsorbedHwnd) continue;
-                if (PromptsLike(alstRaw, p.Key) > p.SeenBefore) mlstPending.RemoveAt(i);   // the record has it now
+                if (!p.Held && (DateTime.Now - p.At).TotalMinutes > CNST_PENDING_MINUTES) { mlstPending.RemoveAt(i); continue; }
+                if (p.Hwnd != apane.AbsorbedHwnd || p.Held) continue;
+                if (PromptsLike(alstRaw, p.Key) > p.SeenBefore) {                          // the record has it now
+                    if (p.At > dtNewestArrived) dtNewestArrived = p.At;
+                    mlstPending.RemoveAt(i);
+                }
             }
+            if (dtNewestArrived > DateTime.MinValue)
+                mlstPending.RemoveAll(delegate(cPending p) { return p.Hwnd == apane.AbsorbedHwnd && !p.Held && p.At < dtNewestArrived; });
             // A question waiting at the end stays the last thing shown (Story 6886): what you sent
             // before it appeared goes above it. Claude Code records a message sent while it works
             // only later, so until then such a message would sit under the question and hide it.
@@ -795,8 +865,9 @@ namespace AgentDockStandalone {
             foreach (cPending p in mlstPending) {
                 if (p.Hwnd != apane.AbsorbedHwnd) continue;
                 if (lstOut == alstShown) lstOut = new List<cHistoryEntry>(alstShown);
-                if (blnQuestionLast && p.At < mdtQuestionSeen) lstOut.Insert(alstShown.Count - 1 + intBefore++, new cHistoryEntry(p.Text, false));
-                else lstOut.Add(new cHistoryEntry(p.Text, false));
+                cHistoryEntry ent = new cHistoryEntry(p.Held ? CNST_HELD_NOTE + p.Text : p.Text, false);
+                if (blnQuestionLast && p.At < mdtQuestionSeen) lstOut.Insert(alstShown.Count - 1 + intBefore++, ent);
+                else lstOut.Add(ent);
             }
             return lstOut;
         }
@@ -1053,6 +1124,12 @@ namespace AgentDockStandalone {
             // to know this, meaning you have not fully responded").
             vwLive.SetWorking(intState == 1);
             QuestionScreen(pane, intState == cAgentHistory.CNST_ASKING);
+            // Story 7039: what each pane is doing, for Send; and once a pane is no longer asking,
+            // what was held for it goes.
+            if (pane != null) {
+                mdicPaneState[pane.AbsorbedHwnd] = intState;
+                if (intState >= 0 && intState != cAgentHistory.CNST_ASKING) SendHeld(pane);
+            }
             if (strKey == mstrLastState) return;
             mstrLastState = strKey;
             if (AgentStateChanged != null) AgentStateChanged(strText, intState);
@@ -1416,6 +1493,13 @@ namespace AgentDockStandalone {
             if (e.KeyCode == Keys.Enter && !e.Shift && !e.Control && !e.Alt) {
                 e.SuppressKeyPress = true;
                 Send();
+                return;
+            }
+            // Story 7039: Ctrl+Enter types it into the pane now, even while a question waits: the
+            // way to answer a question with choices in your own words.
+            if (e.KeyCode == Keys.Enter && e.Control && !e.Shift && !e.Alt) {
+                e.SuppressKeyPress = true;
+                Send(true);
                 return;
             }
             // A multi-line TextBox ignores Ctrl+A on its own.
@@ -1793,7 +1877,10 @@ namespace AgentDockStandalone {
 
         // Types the prompt into the target pane, then presses Enter there a moment later. The text
         // stays in the box when it cannot be sent.
-        private void Send() {
+        private void Send() { Send(false); }
+
+        // ablnNow (Ctrl+Enter, Story 7039): type it in even while the pane waits on a question.
+        private void Send(bool ablnNow) {
             if (mblnSending) return;
             string strText = txtPrompt.Text;
             if (strText.Trim().Length == 0) return;
@@ -1809,6 +1896,25 @@ namespace AgentDockStandalone {
             tmrSlashRead.Stop();
             HideSlash();
             ClearSlashMirror();
+            // Story 7039 (Rex found it, Tony: "Ideally, it would have sent them as me speaking"): while
+            // the pane waits on a question with fixed choices, its keyboard belongs to the question
+            // form, and a message typed now is swallowed by it and never reaches the conversation.
+            // So it is held, shown as waiting, and sent as a message the moment the question is
+            // answered. A question that takes free text still gets what you type: that is the answer.
+            if (!ablnNow && HoldsMessages(pane) && !strText.TrimStart().StartsWith("/")) {
+                Remember(strText);
+                txtPrompt.Clear();
+                cPending held = new cPending();
+                held.Hwnd = hwnd;
+                held.Text = strText.TrimEnd('\r', '\n');
+                held.Key  = PendingKey(held.Text);
+                held.At   = DateTime.Now;
+                held.Held = true;
+                mlstPending.Add(held);                       // kept whether or not the conversation is showing
+                if (mblnLive && mfncTarget() == pane && mlstLiveRaw != null) { vwLive.SetEntries(Shown(mlstLiveRaw), true); vwLive.ScrollToBottom(); }
+                mactStatus(pane.Text + " is waiting on its question. Your message waits and goes by itself once the question is answered. (To answer the question with your own words instead, type them and press Ctrl+Enter.)");
+                return;
+            }
             string strProblem = cConsoleInput.TypeText(hwnd, strText.TrimEnd('\r', '\n'));
             if (strProblem != null) {
                 mactStatus("Not sent: " + strProblem);
