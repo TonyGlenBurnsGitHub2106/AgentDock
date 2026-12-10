@@ -12,3 +12,6 @@ config/
 
 # Story 6886: the Copilot record shape captured at work, shared by hand, never committed
 tools/copilot-shape.txt
+
+# Story 7064: what Capture-PaneScreen.ps1 brings back, shared by hand, never committed
+tools/pane-screen.txt
