@@ -667,14 +667,48 @@ namespace AgentDockStandalone {
         }
 
         // A part to draw: itself, or (no choices, waiting) a copy with the screen's choices.
+        // Story 7064: a part WITH recorded choices also gets the screen's extra rows (Copilot's
+        // "Other (type your answer)", Claude's "Type something"), after its own, in screen order. Only
+        // when every recorded choice is on the screen list, so the rows belong to this part (a form
+        // with several parts shows one part at a time).
         private cQuestionItem WithScreenChoices(cQuestionItem ait, cHistoryEntry aEntry) {
-            if (ait.Choices.Count > 0 || mlstScreenChoices == null || mstrAsking == null || !IsNewestQuestion(aEntry)) return ait;
+            if (mlstScreenChoices == null || mstrAsking == null || !IsNewestQuestion(aEntry)) return ait;
+            if (ait.Choices.Count > 0) {
+                List<cQuestionChoice> lstExtra = ExtraScreenChoices(ait);
+                if (lstExtra == null || lstExtra.Count == 0) return ait;
+                cQuestionItem itMore = new cQuestionItem();
+                itMore.Header = ait.Header;
+                itMore.Text   = ait.Text;
+                itMore.Multi  = ait.Multi;
+                itMore.Choices.AddRange(ait.Choices);
+                itMore.Choices.AddRange(lstExtra);
+                return itMore;
+            }
             cQuestionItem it = new cQuestionItem();
             it.Header = ait.Header;
             it.Text   = ait.Text;
             it.Multi  = ait.Multi;
             it.Choices.AddRange(mlstScreenChoices);
             return it;
+        }
+
+        private static string ChoiceKey(string astr) {
+            return (astr ?? "").Trim().ToLowerInvariant();
+        }
+
+        // The screen rows this part's record does not hold, or null when the screen list is not this part's.
+        private List<cQuestionChoice> ExtraScreenChoices(cQuestionItem ait) {
+            HashSet<string> setScreen = new HashSet<string>();
+            foreach (cQuestionChoice c in mlstScreenChoices) setScreen.Add(ChoiceKey(c.Label));
+            HashSet<string> setMine = new HashSet<string>();
+            foreach (cQuestionChoice c in ait.Choices) {
+                string k = ChoiceKey(c.Label);
+                if (!setScreen.Contains(k)) return null;
+                setMine.Add(k);
+            }
+            List<cQuestionChoice> lst = new List<cQuestionChoice>();
+            foreach (cQuestionChoice c in mlstScreenChoices) if (!setMine.Contains(ChoiceKey(c.Label))) lst.Add(c);
+            return lst;
         }
 
         // Clicking a choice of the waiting question (Story 6886, Tony: "Would be nice if the mouse
