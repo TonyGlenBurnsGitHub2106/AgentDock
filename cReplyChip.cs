@@ -22,6 +22,7 @@ namespace AgentDockStandalone {
 
         private const int CNST_INDENT = 14;   // the offset: the strip sits in from the left (no hook line: Tony, it looked broken)
         private const int CNST_PAD    = 7;
+        private const int CNST_ROOM_BELOW = 12;   // white space under the strip, above the text (Tony: "slightly more white space at the bottom")
 
         // Raised when the X is clicked.
         public event EventHandler Dropped;
@@ -61,7 +62,7 @@ namespace AgentDockStandalone {
         // The height for two lines of the message and the heading, from the fonts (never fixed
         // pixels: the dock runs at 100% to 150% scaling).
         private int Measure() {
-            return 6 + CNST_PAD + mfntHead.Height + 2 + 2 * mfntText.Height + CNST_PAD + 6;
+            return 6 + CNST_PAD + mfntHead.Height + 2 + 2 * mfntText.Height + CNST_PAD + 4 + CNST_ROOM_BELOW;   // 4: a little air under the text, inside the bubble
         }
 
         protected override void OnResize(EventArgs e) { base.OnResize(e); Invalidate(); }
@@ -77,7 +78,10 @@ namespace AgentDockStandalone {
             Color clrText = Blend(mblnFromAnswer ? mTheme.AnswerText : mTheme.PromptText, clrFill, 0.72);
             Color clrHead = Blend(clrEdge, clrText, 0.55);
 
-            Rectangle rc = new Rectangle(CNST_INDENT, 6, Math.Max(40, this.ClientSize.Width - CNST_INDENT - 8), this.ClientSize.Height - 10);
+            // Story 7075 (Tony: "slightly too long and going into the scroll bar. Too short is better than too"
+            // long"): the strip stops short of the text box's scroll bar, with room to spare.
+            int intRightRoom = SystemInformation.VerticalScrollBarWidth + 14;
+            Rectangle rc = new Rectangle(CNST_INDENT, 6, Math.Max(40, this.ClientSize.Width - CNST_INDENT - intRightRoom), this.ClientSize.Height - 6 - CNST_ROOM_BELOW);
             using (GraphicsPath gp = Rounded(rc, 8))
             using (SolidBrush br = new SolidBrush(clrFill))
             using (Pen pen = new Pen(Blend(clrEdge, clrBack, 0.45)))

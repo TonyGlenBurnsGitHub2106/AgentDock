@@ -37,7 +37,7 @@ namespace AgentDockStandalone {
         private readonly Font mfntQuoteHead = new Font("Segoe UI", 7.75F, FontStyle.Bold);
         private const int CNST_QUOTE_INSET   = 26;   // how far the quote sits in from the reply's edge
         private const int CNST_QUOTE_TUCK    = 0;    // Story 7075 follow-up: nothing covers the quote (Tony: "The reply overlaps the quote bubble")
-        private const int CNST_QUOTE_GAP     = 6;    // the room between the quote and its reply
+        private const int CNST_QUOTE_GAP     = 12;   // the room between the quote and its reply (Tony: 6 sat the reply "slightly too high")
         private const int CNST_QUOTE_PAD     = 7;
 
         private readonly List<Bubble> mlstBubbles = new List<Bubble>();
