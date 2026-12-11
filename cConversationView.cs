@@ -37,7 +37,7 @@ namespace AgentDockStandalone {
         private readonly Font mfntQuoteHead = new Font("Segoe UI", 7.75F, FontStyle.Bold);
         private const int CNST_QUOTE_INSET   = 26;   // how far the quote sits in from the reply's edge
         private const int CNST_QUOTE_TUCK    = 0;    // Story 7075 follow-up: nothing covers the quote (Tony: "The reply overlaps the quote bubble")
-        private const int CNST_QUOTE_GAP     = 8;    // the room between the quote and its reply, bridged by a short link
+        private const int CNST_QUOTE_GAP     = 6;    // the room between the quote and its reply
         private const int CNST_QUOTE_PAD     = 7;
 
         private readonly List<Bubble> mlstBubbles = new List<Bubble>();
@@ -431,16 +431,8 @@ namespace AgentDockStandalone {
                     continue;
                 }
 
-                if (b.Quote != null) {
-                    PaintQuote(g, b, intDy);
-                    Rectangle rqL = b.QuoteBox; rqL.Offset(0, intDy);
-                    bool blnLeftSide = mStyle.Flat || mStyle.Underline;
-                    int xLink = blnLeftSide ? rqL.X + 14 : rqL.Right - 14;
-                    using (Pen penLink = new Pen(Blend(b.QuoteFromAnswer ? mTheme.AnswerEdge : mTheme.PromptEdge,
-                                                       mTheme.IsSystem ? SystemColors.Window : mTheme.InputBack, 0.35), 2F)) {
-                        g.DrawLine(penLink, xLink, rqL.Bottom, xLink, rc.Top);
-                    }
-                }
+                // Story 7075: the quote above the reply, no line between (Tony: the line "makes something look broken").
+                if (b.Quote != null) PaintQuote(g, b, intDy);
                 if (b.ShowCaption && !mStyle.HeaderBand) {
                     Size szCap = TextRenderer.MeasureText(strCaption, mfntCaption);
                     bool blnLeft = blnAnswer || mStyle.Flat || mStyle.Underline;

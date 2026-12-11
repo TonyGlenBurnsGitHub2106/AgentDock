@@ -8,8 +8,7 @@ namespace AgentDockStandalone {
     // The strip over the compose box's text while you reply to a message (Story 7075). It holds what
     // you are replying to, apart from what you type: an offset bubble with a bar in the speaker's
     // color, "Replying to the agent" (or "Coming back to your prompt"), two lines of the message, and
-    // an X that drops the reply. A hook from its corner points down at the text box, so the two read
-    // as one message. Hidden when there is no reply. Hover shows more of the message.
+    // an X that drops the reply. Hidden when there is no reply. Hover shows more of the message.
     internal sealed class cReplyChip : Panel {
 
         private string mstrQuote = "";
@@ -21,7 +20,7 @@ namespace AgentDockStandalone {
         private Rectangle mrctX;
         private bool mblnHoverX;
 
-        private const int CNST_INDENT = 22;   // the offset: the strip sits in from the left, past the hook
+        private const int CNST_INDENT = 14;   // the offset: the strip sits in from the left (no hook line: Tony, it looked broken)
         private const int CNST_PAD    = 7;
 
         // Raised when the X is clicked.
@@ -79,17 +78,6 @@ namespace AgentDockStandalone {
             Color clrHead = Blend(clrEdge, clrText, 0.55);
 
             Rectangle rc = new Rectangle(CNST_INDENT, 6, Math.Max(40, this.ClientSize.Width - CNST_INDENT - 8), this.ClientSize.Height - 10);
-            // The hook: from the strip's left edge, round and down to the text box below.
-            using (Pen penHook = new Pen(Blend(clrEdge, clrBack, 0.6), 2F)) {
-                int xHook = 10;
-                int yMid = rc.Y + rc.Height / 2;
-                using (GraphicsPath gp = new GraphicsPath()) {
-                    gp.AddLine(rc.X - 2, yMid, xHook + 6, yMid);
-                    gp.AddArc(xHook, yMid, 12, 12, 270, -90);
-                    gp.AddLine(xHook, yMid + 6, xHook, this.ClientSize.Height);
-                    g.DrawPath(penHook, gp);
-                }
-            }
             using (GraphicsPath gp = Rounded(rc, 8))
             using (SolidBrush br = new SolidBrush(clrFill))
             using (Pen pen = new Pen(Blend(clrEdge, clrBack, 0.45)))
