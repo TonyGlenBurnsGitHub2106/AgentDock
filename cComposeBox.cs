@@ -1215,13 +1215,7 @@ namespace AgentDockStandalone {
             }
             vwLive.SetQuestionCursor(strAt);
             vwLive.SetQuestionTicks(lstTicks.Count == 0 ? null : lstTicks.ToArray());
-            // Story 7064: read the screen's choices for every waiting question, not only one with none in
-            // its record. The agent adds rows of its own that the record never holds (Copilot's
-            // "Other (type your answer)", Claude's "Type something"), and the view adds them after the
-            // recorded choices.
-            List<string> lstScreen = ScreenChoices(astrLines);
-            if (lstScreen == null) lstScreen = CopilotScreenChoices(astrLines);
-            vwLive.SetScreenChoices(lstScreen);
+            vwLive.SetScreenChoices(vwLive.NeedsScreenChoices() ? ScreenChoices(astrLines) : null);
         }
 
         private bool mblnSubmitStep;
@@ -1387,13 +1381,7 @@ namespace AgentDockStandalone {
                 if (strProblem != null) { mactStatus("Not sent: " + strProblem); lstKeys.Clear(); }
             };
             t.Start();
-            string strLabel = ait.Choices[aintIndex].Label ?? "";
-            // Story 7064: the agent's own write-in row ("Other (type your answer)", "Type something")
-            // now waits for words. A message sent while a question waits is held, so say how to send it.
-            if (System.Text.RegularExpressions.Regex.IsMatch(strLabel, @"^(other\b|type something|type your)", System.Text.RegularExpressions.RegexOptions.IgnoreCase))
-                mactStatus("Picked " + strLabel + ". Type your answer in the box and press Ctrl+Enter to send it now.");
-            else
-                mactStatus("Picked " + strLabel + ".");
+            mactStatus("Picked " + ait.Choices[aintIndex].Label + ".");
         }
 
         // The numbered choices on the terminal's screen ("> 1. Yes", "  2. No"): the run of
@@ -1421,35 +1409,6 @@ namespace AgentDockStandalone {
                 }
             }
             return lstRun != null && lstRun.Count >= 2 && intExpect == 0 ? lstRun : null;
-        }
-
-        // Copilot's question form (Story 7064, from Rex's capture of Copilot CLI 1.0.108): unnumbered
-        // rows, the cursor row marked with U+276F, above a key line such as
-        // "(arrows) select . enter accept . ctrl+d decline . esc cancel", the whole form between two
-        // U+2500 rules. The rows run up from that key line to a blank line or the field's "Name:" line.
-        // Copilot adds "Other (type your answer)" itself, so it is in no record. Null when the screen
-        // shows no such form.
-        internal static List<string> CopilotScreenChoices(string[] aastrLines) {
-            if (aastrLines == null) return null;
-            int intFoot = -1;
-            for (int i = aastrLines.Length - 1; i >= 0 && i >= aastrLines.Length - 30; i--) {
-                string s = (aastrLines[i] ?? "").ToLowerInvariant();
-                if (s.IndexOf("enter accept", StringComparison.Ordinal) >= 0
-                    || (s.IndexOf("select", StringComparison.Ordinal) >= 0 && s.IndexOf("esc cancel", StringComparison.Ordinal) >= 0)) { intFoot = i; break; }
-            }
-            if (intFoot < 0) return null;
-            List<string> lst = new List<string>();
-            bool blnStarted = false;
-            for (int i = intFoot - 1; i >= 0; i--) {
-                string t = ScreenTrim(aastrLines[i]);
-                if (t.Length == 0) { if (blnStarted) break; continue; }
-                if (IsRule(t) || t.EndsWith(":")) break;
-                blnStarted = true;
-                if (t[0] == '\u276F' || t[0] == '>' || t[0] == '\u203A') t = t.Substring(1).Trim();
-                if (t.Length > 0) lst.Insert(0, t);
-                if (lst.Count > 40) return null;
-            }
-            return lst.Count >= 2 ? lst : null;
         }
 
         // A screen line that marks a choice as picked (Story 6886): a ticked box ("[x]", a check

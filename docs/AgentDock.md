@@ -229,10 +229,6 @@ to the end).
   that never reached the agent is also taken off the conversation as soon as a later one arrives. A Copilot question can be a
   small form with several parts: each part shows as its own question, a yes or no part shows Yes
   and No as its choices, and a part where you may pick several is marked as such.
-  **Every row the terminal offers shows**, including the ones the agent adds by itself and never
-  writes down: Copilot's **Other (type your answer)** and Claude Code's **Type something**. They come
-  after the question's own choices. Click one, then type your answer in the box and press
-  **Ctrl+Enter**.
 - **Question styles**: Settings -> Palette has a **Questions** list beside Bubbles. **Card** (the
   default) puts the question in a card with a Question band across its top and each choice in its
   own numbered box. **Buttons** makes each choice a rounded button. **Callout** is a box with a bar
