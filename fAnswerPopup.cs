@@ -314,6 +314,38 @@ namespace AgentDockStandalone {
             return base.ProcessCmdKey(ref amsg, akeyData);
         }
 
+        // Not modal (Story 7075, Tony: "is there a way for the popups to not be modal? ... while reading
+        // the popup, also type back in the main area?"). The window belongs to the dock, so it stays in
+        // front of it, but the dock and its compose box keep working while it is open. It opens where
+        // the last one was this session (move or size it once and the next one follows); the first
+        // one opens over the dock, kept above the compose box (aavoid) when there is room, so the box
+        // stays in sight. Closing it disposes it.
+        private static Rectangle mrctLast = Rectangle.Empty;
+
+        public void ShowModeless(Form aowner, Control aavoid) {
+            Rectangle rctWork = aowner != null ? Screen.FromControl(aowner).WorkingArea : Screen.FromPoint(Cursor.Position).WorkingArea;
+            this.StartPosition = FormStartPosition.Manual;
+            if (!mrctLast.IsEmpty && rctWork.IntersectsWith(mrctLast)) {
+                this.Bounds = mrctLast;
+            } else {
+                int intTop = rctWork.Top + 12;
+                int intBottom = rctWork.Bottom - 12;
+                if (aavoid != null && aavoid.Visible && aavoid.IsHandleCreated) {
+                    int intAvoidTop = aavoid.PointToScreen(Point.Empty).Y - 8;
+                    if (intAvoidTop - intTop >= this.MinimumSize.Height + 60) intBottom = Math.Min(intBottom, intAvoidTop);
+                }
+                int intHeight = Math.Max(this.MinimumSize.Height, Math.Min(this.Height, intBottom - intTop));
+                Rectangle rctOwner = aowner != null ? aowner.Bounds : rctWork;
+                int intLeft = rctOwner.X + (rctOwner.Width - this.Width) / 2;
+                intLeft = Math.Max(rctWork.Left, Math.Min(intLeft, rctWork.Right - this.Width));
+                this.Bounds = new Rectangle(intLeft, intTop, this.Width, intHeight);
+            }
+            this.FormClosed += delegate {
+                if (this.WindowState == FormWindowState.Normal) mrctLast = this.Bounds;
+            };
+            if (aowner != null) this.Show(aowner); else this.Show();
+        }
+
         private void AskClose() {
             if (mblnClosing || this.IsDisposed) return;
             mblnClosing = true;

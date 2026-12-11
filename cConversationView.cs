@@ -27,7 +27,17 @@ namespace AgentDockStandalone {
             public Rectangle     Box;       // in content coordinates, the bubble itself
             public Point         CaptionAt;
             public bool          ShowCaption;   // only the first of a run from the same speaker
+            // Story 7075: a reply's quote, drawn as a small offset bubble tucked behind its top.
+            public string        Quote;         // the snippet shown, or null
+            public bool          QuoteFromAnswer;
+            public Rectangle     QuoteBox;      // in content coordinates
         }
+
+        private readonly Font mfntQuote     = new Font("Segoe UI", 8.5F);
+        private readonly Font mfntQuoteHead = new Font("Segoe UI", 7.75F, FontStyle.Bold);
+        private const int CNST_QUOTE_INSET   = 26;   // how far the quote sits in from the reply's edge
+        private const int CNST_QUOTE_TUCK    = 8;    // how far the reply bubble covers the quote's foot
+        private const int CNST_QUOTE_PAD     = 7;
 
         private readonly List<Bubble> mlstBubbles = new List<Bubble>();
         private List<cHistoryEntry> mlstEntries = new List<cHistoryEntry>();
@@ -297,6 +307,12 @@ namespace AgentDockStandalone {
                     mlstBubbles.Add(b);
                     continue;
                 }
+                string strQ, strR; bool blnQA;
+                if (!entry.IsAnswer && cReplyQuote.TrySplit(entry.Text, out strQ, out blnQA, out strR)) {
+                    b.Shown = Shorten(strR);
+                    b.Quote = cReplyQuote.Snippet(strQ, 3, 320);
+                    b.QuoteFromAnswer = blnQA;
+                }
                 Padding pad = Insets(entry.IsAnswer);
                 Size szText = TextRenderer.MeasureText(b.Shown, this.Font,
                     new Size(Math.Max(20, intMaxBubble - pad.Horizontal), Int32.MaxValue), flags);
@@ -308,6 +324,18 @@ namespace AgentDockStandalone {
                 // Card puts the speaker in its band, so nothing goes above the bubble.
                 if (b.ShowCaption && !mStyle.HeaderBand) y += intCaptionH + 2;
                 else if (!mStyle.HeaderBand) y -= intGap / 2;       // the same speaker again: closer together
+                if (b.Quote != null) {
+                    // Story 7075: the quote above, offset in from the reply's outer edge, its foot under the reply.
+                    int wqMax = Math.Max(80, (int)(intMaxBubble * 0.78));
+                    Size szQ = TextRenderer.MeasureText(b.Quote, mfntQuote, new Size(wqMax - 2 * CNST_QUOTE_PAD - 6, Int32.MaxValue), TextFlags());
+                    int wq = Math.Max(TextRenderer.MeasureText("Replying to the agent", mfntQuoteHead).Width + 2 * CNST_QUOTE_PAD + 6,
+                                      Math.Min(wqMax, szQ.Width + 2 * CNST_QUOTE_PAD + 6));
+                    int hq = CNST_QUOTE_PAD + mfntQuoteHead.Height + 1 + szQ.Height + CNST_QUOTE_PAD + CNST_QUOTE_TUCK;
+                    int xq = blnFull ? x + CNST_QUOTE_INSET : x + w - CNST_QUOTE_INSET - wq;
+                    if (!blnFull && xq < CNST_MARGIN) xq = CNST_MARGIN;
+                    b.QuoteBox = new Rectangle(xq, y, wq, hq);
+                    y += hq - CNST_QUOTE_TUCK;
+                }
                 b.Box = new Rectangle(x, y, w, h);
                 y += h + intGap;
                 mlstBubbles.Add(b);
@@ -402,6 +430,7 @@ namespace AgentDockStandalone {
                     continue;
                 }
 
+                if (b.Quote != null) PaintQuote(g, b, intDy);
                 if (b.ShowCaption && !mStyle.HeaderBand) {
                     Size szCap = TextRenderer.MeasureText(strCaption, mfntCaption);
                     bool blnLeft = blnAnswer || mStyle.Flat || mStyle.Underline;
@@ -435,6 +464,35 @@ namespace AgentDockStandalone {
         }
 
         private int mintContentEnd;
+
+        // Story 7075: the quote of a reply. A small, quieter bubble in the colors of the one it quotes,
+        // a bar in that speaker's color, "Replying to the agent", and a few lines of the message. Its
+        // foot runs under the reply bubble (drawn after it), so the two read as one message, while the
+        // reply's own bubble holds only the reply.
+        private void PaintQuote(Graphics g, Bubble b, int aintDy) {
+            Rectangle rq = b.QuoteBox;
+            rq.Offset(0, aintDy);
+            Color clrBack = mTheme.IsSystem ? SystemColors.Window : mTheme.InputBack;
+            Color clrEdge = b.QuoteFromAnswer ? mTheme.AnswerEdge : mTheme.PromptEdge;
+            Color clrFill = Blend(b.QuoteFromAnswer ? mTheme.AnswerFill : mTheme.PromptFill, clrBack, 0.25);
+            Color clrText = Blend(b.QuoteFromAnswer ? mTheme.AnswerText : mTheme.PromptText, clrFill, 0.30);
+            Color clrHead = Blend(clrEdge, clrText, 0.45);
+            using (GraphicsPath gp = Rounded(rq, 8))
+            using (SolidBrush br = new SolidBrush(clrFill))
+            using (Pen pen = new Pen(Blend(clrEdge, clrBack, b == mHover ? 0.15 : 0.55))) {
+                g.FillPath(br, gp);
+                g.DrawPath(pen, gp);
+            }
+            using (SolidBrush brBar = new SolidBrush(clrEdge))
+                g.FillRectangle(brBar, rq.X + 1, rq.Y + 5, 3, Math.Max(4, rq.Height - CNST_QUOTE_TUCK - 9));
+            int xText = rq.X + CNST_QUOTE_PAD + 5;
+            int wText = Math.Max(10, rq.Right - CNST_QUOTE_PAD - xText);
+            TextRenderer.DrawText(g, b.QuoteFromAnswer ? "Replying to the agent" : "Coming back to my prompt", mfntQuoteHead,
+                new Point(xText, rq.Y + CNST_QUOTE_PAD - 1), clrHead, TextFormatFlags.NoPrefix);
+            Rectangle rcText = new Rectangle(xText, rq.Y + CNST_QUOTE_PAD + mfntQuoteHead.Height + 1, wText,
+                Math.Max(1, rq.Height - CNST_QUOTE_PAD - mfntQuoteHead.Height - 1 - CNST_QUOTE_PAD - CNST_QUOTE_TUCK));
+            TextRenderer.DrawText(g, b.Quote, mfntQuote, rcText, clrText, TextFlags());
+        }
 
         // ------------------------------------------------------------ questions (Story 6874)
 
@@ -1051,7 +1109,7 @@ namespace AgentDockStandalone {
 
         private Bubble HitTest(Point aptClient) {
             Point pt = new Point(aptClient.X - this.AutoScrollPosition.X, aptClient.Y - this.AutoScrollPosition.Y);
-            foreach (Bubble b in mlstBubbles) if (b.Box.Contains(pt)) return b;
+            foreach (Bubble b in mlstBubbles) if (b.Box.Contains(pt) || (b.Quote != null && b.QuoteBox.Contains(pt))) return b;
             return null;
         }
 

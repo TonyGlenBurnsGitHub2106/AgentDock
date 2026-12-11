@@ -41,6 +41,9 @@ namespace AgentDockStandalone {
         private readonly Panel             pnlLeft   = new Panel();
         private readonly cConversationView vwLive    = new cConversationView();
         private readonly Splitter          splPrompt = new Splitter();
+        // Story 7075: the text box and, over it while you reply, what you are replying to.
+        private readonly Panel             pnlInput  = new Panel();
+        private readonly cReplyChip        chpReply  = new cReplyChip();
         private readonly Splitter          splSend   = new Splitter();
         private readonly Panel             pnlRight  = new Panel();
         private readonly Panel             pnlLabelRow = new Panel();
@@ -279,7 +282,14 @@ namespace AgentDockStandalone {
             pnlLeft.Dock = DockStyle.Fill;
             pnlLeft.Controls.Add(vwLive);
             pnlLeft.Controls.Add(splPrompt);
-            pnlLeft.Controls.Add(txtPrompt);
+            // Story 7075: the text sits in pnlInput with the reply strip docked over it, so the bar
+            // and the heights below size the two together.
+            chpReply.Dock = DockStyle.Top;
+            chpReply.Dropped += delegate { DropReply(); };
+            pnlInput.Dock = DockStyle.Fill;
+            pnlInput.Controls.Add(txtPrompt);
+            pnlInput.Controls.Add(chpReply);
+            pnlLeft.Controls.Add(pnlInput);
 
             // Docked from the back of the z-order: the Send area, then its bar, then the text fills.
             this.Controls.Add(pnlLeft);
@@ -365,14 +375,14 @@ namespace AgentDockStandalone {
             mblnLive = blnLive;
             pnlLeft.SuspendLayout();
             if (blnLive) {
-                txtPrompt.Dock   = DockStyle.Bottom;
-                txtPrompt.Height = CNST_LIVE_PROMPT_HEIGHT;
+                pnlInput.Dock   = DockStyle.Bottom;
+                pnlInput.Height = CNST_LIVE_PROMPT_HEIGHT + (chpReply.Visible ? chpReply.Height : 0);
                 splPrompt.Visible = true;
                 vwLive.Visible    = true;
             } else {
                 vwLive.Visible    = false;
                 splPrompt.Visible = false;
-                txtPrompt.Dock    = DockStyle.Fill;
+                pnlInput.Dock     = DockStyle.Fill;
             }
             pnlLeft.ResumeLayout(true);
             if (blnLive) {
@@ -595,11 +605,10 @@ namespace AgentDockStandalone {
         private void OpenBubble(cHistoryEntry aEntry) {
             fAgentAbsorbedTerminal pane = mfncTarget();
             string strPane = pane == null ? "Agent Dock" : pane.Text;
-            using (fAnswerPopup dlg = new fAnswerPopup(aEntry.IsAnswer ? "Answer" : "Your prompt", strPane, aEntry.Text)) {
-                if (pane != null) dlg.Resend = delegate(string s) { return SendFromPopup(pane, s); };
-                dlg.ShowDialog(this.FindForm());
-            }
-            txtPrompt.Focus();
+            // Story 7075: not modal, so the box below keeps working while it is open.
+            fAnswerPopup dlg = new fAnswerPopup(aEntry.IsAnswer ? "Answer" : "Your prompt", strPane, aEntry.Text);
+            if (pane != null) dlg.Resend = delegate(string s) { return SendFromPopup(pane, s); };
+            dlg.ShowModeless(this.FindForm(), this);
         }
 
         // Reply on a bubble's right-click menu (Story 6854). Tony: "it should put the text, quoted,
@@ -608,26 +617,47 @@ namespace AgentDockStandalone {
         // said." So a line saying whose words they are, every line of them behind "> " (the
         // usual mark for a quote, which every agent reads), then one line break, the cursor
         // there. Whatever was already in the box stays above it.
+        // Story 7075 (Tony: "could we have a snippet of the text in some kind of offset bubble linked to
+        // the next message, but still keep what we are replying to separate from the response?"): the
+        // message no longer goes INTO the text. It sits in the strip over it (chpReply), and the text
+        // holds only your reply. Send puts the two together for the agent (cReplyQuote.Build), and the
+        // conversation draws them apart again. Whatever was in the box stays: it is your reply.
         private void ReplyToBubble(cHistoryEntry aEntry) {
             if (aEntry == null) return;
             string strBody = (aEntry.Text ?? "").Replace("\r\n", "\n").Replace('\r', '\n').Trim('\n');
             if (strBody.Trim().Length == 0) return;
-            StringBuilder sb = new StringBuilder();
-            sb.Append(aEntry.IsAnswer ? "Replying to this, from your earlier answer:" : "Coming back to this, from my earlier prompt:");
-            foreach (string strLine in strBody.Split('\n')) {
-                string s = strLine.TrimEnd();
-                sb.Append("\r\n").Append(s.Length == 0 ? ">" : "> " + s);
-            }
-            sb.Append("\r\n");
-            string strHad = txtPrompt.Text.TrimEnd();
+            // A reply to a reply quotes only the reply, not the quote inside it.
+            string strQuote, strReplyPart; bool blnInner;
+            if (cReplyQuote.TrySplit(strBody, out strQuote, out blnInner, out strReplyPart)) strBody = strReplyPart;
+            SetReply(strBody, aEntry.IsAnswer);
             mintHistoryAt = -1;
             HideSlash();
-            txtPrompt.Text = strHad.Length == 0 ? sb.ToString() : strHad + "\r\n\r\n" + sb.ToString();
             txtPrompt.SelectionStart  = txtPrompt.TextLength;
             txtPrompt.SelectionLength = 0;
             txtPrompt.Focus();
-            txtPrompt.ScrollToCaret();
-            mactStatus(aEntry.IsAnswer ? "Quoted the answer. Type your reply under it." : "Quoted your prompt. Type under it.");
+            mactStatus(aEntry.IsAnswer ? "Replying to the agent's answer. Type your reply; the X on the strip drops it."
+                                       : "Coming back to your prompt. Type under it; the X on the strip drops it.");
+        }
+
+        // Shows the strip, the text box keeping its own height when the conversation is above it.
+        private void SetReply(string astrQuote, bool ablnFromAnswer) {
+            bool blnWas = chpReply.Visible;
+            chpReply.SetQuote(astrQuote, ablnFromAnswer);
+            if (mblnLive && !blnWas && chpReply.Visible) pnlInput.Height += chpReply.Height;
+        }
+
+        private void DropReply() {
+            if (!chpReply.Visible) return;
+            int intH = chpReply.Height;
+            chpReply.ClearQuote();
+            if (mblnLive) pnlInput.Height = Math.Max(CNST_LIVE_PROMPT_HEIGHT, pnlInput.Height - intH);
+            txtPrompt.Focus();
+        }
+
+        // What Send types into the pane: the reply alone, or the quote and the reply together.
+        private string WithReply(string astrText) {
+            if (!chpReply.HasQuote) return astrText;
+            return cReplyQuote.Build(chpReply.Quote, chpReply.FromAnswer, astrText);
         }
 
         // ------------------------------------------------------------ themes
@@ -925,6 +955,8 @@ namespace AgentDockStandalone {
             txtPrompt.BackColor   = blnSys ? SystemColors.Window : aTheme.InputBack;
             txtPrompt.ForeColor   = blnSys ? SystemColors.WindowText : aTheme.InputFore;
             txtPrompt.MenuTheme   = aTheme;   // Story 7074: the right-click menu in the same colors
+            pnlInput.BackColor    = blnSys ? SystemColors.Window : aTheme.InputBack;   // Story 7075
+            chpReply.ApplyTheme(aTheme);
             txtPrompt.BorderStyle = blnSys ? BorderStyle.Fixed3D : BorderStyle.FixedSingle;
             lblTarget.ForeColor   = blnSys ? SystemColors.GrayText : aTheme.Caption;
             foreach (Button b in new Button[] { btnSend, btnAnswer, btnCopy, btnClear, btnKeys }) {
@@ -1009,10 +1041,10 @@ namespace AgentDockStandalone {
                     "Agent Dock", MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return;
             }
-            using (fAnswerPopup dlg = new fAnswerPopup(pane.Text, strAnswer)) {
-                dlg.Resend = delegate(string s) { return SendFromPopup(pane, s); };
-                dlg.ShowDialog(this.FindForm());
-            }
+            // Story 7075: not modal, so the box below keeps working while it is open.
+            fAnswerPopup dlg = new fAnswerPopup(pane.Text, strAnswer);
+            dlg.Resend = delegate(string s) { return SendFromPopup(pane, s); };
+            dlg.ShowModeless(this.FindForm(), this);
         }
 
         // Every few ticks, and when the list opens, the panes' tab colors are read off the screen
@@ -1884,7 +1916,10 @@ namespace AgentDockStandalone {
         private void Send(bool ablnNow) {
             if (mblnSending) return;
             string strText = txtPrompt.Text;
-            if (strText.Trim().Length == 0) return;
+            if (strText.Trim().Length == 0) {
+                if (chpReply.HasQuote) mactStatus("Type your reply under the quote first (or drop the quote with its X).");
+                return;
+            }
             fAgentAbsorbedTerminal pane = mfncTarget();
             if (pane == null) {
                 mactStatus("Pick a pane in Send to (or click inside one) first.");
@@ -1902,6 +1937,8 @@ namespace AgentDockStandalone {
             // form, and a message typed now is swallowed by it and never reaches the conversation.
             // So it is held, shown as waiting, and sent as a message the moment the question is
             // answered. A question that takes free text still gets what you type: that is the answer.
+            // Story 7075: a reply goes to the agent with what it answers.
+            if (!strText.TrimStart().StartsWith("/")) strText = WithReply(strText);
             if (!ablnNow && HoldsMessages(pane) && !strText.TrimStart().StartsWith("/")) {
                 Remember(strText);
                 txtPrompt.Clear();
@@ -1911,6 +1948,7 @@ namespace AgentDockStandalone {
                 held.Key  = PendingKey(held.Text);
                 held.At   = DateTime.Now;
                 held.Held = true;
+                DropReply();
                 mlstPending.Add(held);                       // kept whether or not the conversation is showing
                 if (mblnLive && mfncTarget() == pane && mlstLiveRaw != null) { vwLive.SetEntries(Shown(mlstLiveRaw), true); vwLive.ScrollToBottom(); }
                 mactStatus(pane.Text + " is waiting on its question. Your message waits and goes by itself once the question is answered. (To answer the question with your own words instead, type them and press Ctrl+Enter.)");
@@ -1921,6 +1959,7 @@ namespace AgentDockStandalone {
                 mactStatus("Not sent: " + strProblem);
                 return;
             }
+            DropReply();   // Story 7075: on its way, with the quote
             mblnSending = true;
             txtPrompt.ReadOnly = true;
             Timer t = new Timer();

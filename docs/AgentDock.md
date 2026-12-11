@@ -210,7 +210,7 @@ to the end).
   rounder bubbles, the agent's answers at the left in squarer ones, each kind in its own color and
   outlined. Only what was said shows: no thinking and no tool calls. It stays current while the
   agent works (it looks every second or two), and stays at the bottom unless you have scrolled up
-  to read. A long message is cut short in its bubble. **Right-click any bubble** for **Reply** (the whole message quoted in the box below, each line marked with "> " under a line saying it is from the agent's earlier answer, and the cursor on the next line so you can type your reply to it), **Popup** (the whole message in the answer window, formatted for reading, where you can also select, edit and copy) or **Copy** (the whole message). A left click does nothing. Drag the bar between the conversation and the text to
+  to read. A long message is cut short in its bubble. **Right-click any bubble** for **Reply** (what you are replying to sits in a strip over the box, apart from what you type: "Replying to the agent" and the start of the message, with an X to drop it; your text holds only your reply. Send gives the agent both, the message quoted and your reply under it, and the conversation shows your reply with the message in a small offset bubble tucked under it), **Popup** (the whole message in the answer window, formatted for reading, where you can also select, edit and copy) or **Copy** (the whole message). A left click does nothing. Drag the bar between the conversation and the text to
   give either more room. The box grows to make room when Run conversation is picked, and goes back
   to its height when you pick another choice. While it is on, Up steps through your prompts.
 - **The agent's state** shows at the right of the status bar while the compose box is on: the pane
@@ -389,6 +389,10 @@ close").
 This is the way to read a long answer, since a bubble shows only the start of one. The window is
 a sepia sheet, warm paper and dark ink whatever your Windows colors are, headed by what it holds
 and which pane it came from, and its text is a size larger than the rest of the dock.
+The window does not hold up the dock: while it is open you can keep typing in the compose box,
+send, and read the conversation. It stays in front of the dock, opens above the compose box so the
+box stays in sight, and the next one opens wherever you last moved or sized one (until the dock
+closes). Open several if you like.
 
 - **An answer opens formatted**, like a document: headings, bold, bullet and numbered lists,
   tables, code blocks and quotes are drawn as such, in a column that is easy to read. Links open
