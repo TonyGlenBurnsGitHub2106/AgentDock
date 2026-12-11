@@ -236,6 +236,7 @@ namespace AgentDockStandalone {
         private void ScrollNow() {
             int intMax = Math.Max(0, this.AutoScrollMinSize.Height - this.ClientSize.Height);
             this.AutoScrollPosition = new Point(0, intMax);
+            RememberSpot();
             Invalidate();
         }
 
@@ -243,6 +244,7 @@ namespace AgentDockStandalone {
         protected override void OnScroll(ScrollEventArgs se) {
             base.OnScroll(se);
             mblnPinned = IsAtBottom();
+            RememberSpot();
         }
 
         // Ctrl + mouse wheel grows or shrinks the conversation's text, like Chrome (Story 7035),
@@ -258,12 +260,35 @@ namespace AgentDockStandalone {
             }
             base.OnMouseWheel(e);
             mblnPinned = IsAtBottom();
+            RememberSpot();
         }
+
+        // Story 7075 (Tony: "when I reply, the reply still overlaps the visible bubble until I say send"):
+        // the view gets shorter from the BOTTOM when the box under it grows (the reply strip, or the bar
+        // dragged up). Scrolled back to an older message, that slid what you were looking at under the box.
+        // Now the bottom edge stays put: the view scrolls by however much its height changed, as a chat
+        // app does. At the newest message it still follows the newest.
+        private int mintLastHeight = -1;
+        private int mintLastTop;
 
         protected override void OnResize(EventArgs e) {
             base.OnResize(e);
+            int intOldHeight = mintLastHeight, intOldTop = mintLastTop;
             if (this.ClientSize.Width != mintLaidOutWidth) Relayout();
             else if (mblnPinned) ScrollNow();
+            else if (intOldHeight > 0 && this.ClientSize.Height != intOldHeight) {
+                int intMax = Math.Max(0, this.AutoScrollMinSize.Height - this.ClientSize.Height);
+                int intTop = Math.Max(0, Math.Min(intMax, intOldTop + (intOldHeight - this.ClientSize.Height)));
+                this.AutoScrollPosition = new Point(0, intTop);
+                Invalidate();
+            }
+            RememberSpot();
+        }
+
+        // Where the view is, for the next resize. Kept on every scroll and every layout.
+        private void RememberSpot() {
+            mintLastHeight = this.ClientSize.Height;
+            mintLastTop    = -this.AutoScrollPosition.Y;
         }
 
         protected override void OnVisibleChanged(EventArgs e) {

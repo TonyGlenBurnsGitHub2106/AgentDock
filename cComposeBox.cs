@@ -643,6 +643,7 @@ namespace AgentDockStandalone {
         private void SetReply(string astrQuote, bool ablnFromAnswer) {
             bool blnWas = chpReply.Visible;
             chpReply.SetQuote(astrQuote, ablnFromAnswer);
+            // The conversation keeps its bottom edge in place itself (cConversationView.OnResize).
             if (mblnLive && !blnWas && chpReply.Visible) pnlInput.Height += chpReply.Height;
         }
 
