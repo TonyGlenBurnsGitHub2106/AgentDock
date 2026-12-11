@@ -36,7 +36,8 @@ namespace AgentDockStandalone {
         private readonly Font mfntQuote     = new Font("Segoe UI", 8.5F);
         private readonly Font mfntQuoteHead = new Font("Segoe UI", 7.75F, FontStyle.Bold);
         private const int CNST_QUOTE_INSET   = 26;   // how far the quote sits in from the reply's edge
-        private const int CNST_QUOTE_TUCK    = 8;    // how far the reply bubble covers the quote's foot
+        private const int CNST_QUOTE_TUCK    = 0;    // Story 7075 follow-up: nothing covers the quote (Tony: "The reply overlaps the quote bubble")
+        private const int CNST_QUOTE_GAP     = 8;    // the room between the quote and its reply, bridged by a short link
         private const int CNST_QUOTE_PAD     = 7;
 
         private readonly List<Bubble> mlstBubbles = new List<Bubble>();
@@ -334,7 +335,7 @@ namespace AgentDockStandalone {
                     int xq = blnFull ? x + CNST_QUOTE_INSET : x + w - CNST_QUOTE_INSET - wq;
                     if (!blnFull && xq < CNST_MARGIN) xq = CNST_MARGIN;
                     b.QuoteBox = new Rectangle(xq, y, wq, hq);
-                    y += hq - CNST_QUOTE_TUCK;
+                    y += hq + CNST_QUOTE_GAP;
                 }
                 b.Box = new Rectangle(x, y, w, h);
                 y += h + intGap;
@@ -430,7 +431,16 @@ namespace AgentDockStandalone {
                     continue;
                 }
 
-                if (b.Quote != null) PaintQuote(g, b, intDy);
+                if (b.Quote != null) {
+                    PaintQuote(g, b, intDy);
+                    Rectangle rqL = b.QuoteBox; rqL.Offset(0, intDy);
+                    bool blnLeftSide = mStyle.Flat || mStyle.Underline;
+                    int xLink = blnLeftSide ? rqL.X + 14 : rqL.Right - 14;
+                    using (Pen penLink = new Pen(Blend(b.QuoteFromAnswer ? mTheme.AnswerEdge : mTheme.PromptEdge,
+                                                       mTheme.IsSystem ? SystemColors.Window : mTheme.InputBack, 0.35), 2F)) {
+                        g.DrawLine(penLink, xLink, rqL.Bottom, xLink, rc.Top);
+                    }
+                }
                 if (b.ShowCaption && !mStyle.HeaderBand) {
                     Size szCap = TextRenderer.MeasureText(strCaption, mfntCaption);
                     bool blnLeft = blnAnswer || mStyle.Flat || mStyle.Underline;
