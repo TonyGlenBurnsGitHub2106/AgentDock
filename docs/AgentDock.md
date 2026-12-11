@@ -154,10 +154,16 @@ to the end).
   use, so nothing to install). A misspelled word gets a red wavy underline once you move past it.
   **Right-click** it for Windows' suggestions (pick one to put it in; Ctrl+Z takes it back),
   **Add to dictionary** (Windows' dictionary, shared with your other apps) or **Ignore** (until
-  the dock closes). A word written twice ("the the") is marked too, with **Delete repeated word**.
+  the dock closes). A word written twice ("the the") is marked too, with **Delete the repeated word**.
   Things that are not prose are left alone: a slash command, file names, paths, web addresses,
   words with digits or code marks, ALL CAPS and camelCase names. Turn it off or on with
   **Settings -> Check Spelling** (on by default). It works in every conversation pane's box too.
+- **The right-click menu** of the box (anywhere in it, not only on a marked word) is the dock's own:
+  roomy rows, a colored icon for each action, the keyboard shortcut beside it (Ctrl+Z, Ctrl+X, Ctrl+C,
+  Ctrl+V, Del, Ctrl+A), a soft highlight under the pointer, and the colors of your compose box theme,
+  dark themes included. On a marked word it names the word at the top, then the suggestions, Add to
+  dictionary and Ignore, then Undo, Cut, Copy, Paste, Delete and Select All. A bubble's right-click
+  menu (Reply, Popup, Copy) has the same look.
   Grammar is not checked: Windows has no grammar checker a program can use, and the ones that
   exist need an install.
 - **Enter** (or **Send**) types the prompt into the agent of the pane you last clicked and sends

@@ -1073,6 +1073,7 @@ namespace AgentDockStandalone {
 
         // Right-click on a bubble: Reply, Popup or Copy.
         private ContextMenuStrip mMenu;
+        private cComposeTheme mMenuTheme;   // Story 7074: the theme mMenu was built in
         private cHistoryEntry    mMenuEntry;
 
         protected override void OnMouseUp(MouseEventArgs e) {
@@ -1089,21 +1090,21 @@ namespace AgentDockStandalone {
             mHover = b;
             Invalidate();
             mMenuEntry = b.Entry;
+            // Story 7074: the dock's fancy menu, built fresh in the current theme's colors.
+            if (mMenu != null && mMenuTheme != mTheme) { mMenu.Dispose(); mMenu = null; }
             if (mMenu == null) {
-                mMenu = new ContextMenuStrip();
-                ToolStripMenuItem miPopup = new ToolStripMenuItem("&Popup");
-                miPopup.ToolTipText = "Open the whole message in a window you can select, edit and copy in.";
-                miPopup.Click += delegate { if (mMenuEntry != null && BubbleClicked != null) BubbleClicked(mMenuEntry); };
-                ToolStripMenuItem miCopy = new ToolStripMenuItem("&Copy");
-                miCopy.ToolTipText = "Copy the whole message.";
-                miCopy.Click += delegate { CopyEntry(mMenuEntry); };
+                mMenuTheme = mTheme;
+                mMenu = cFancyMenu.Create(mTheme);
                 // Reply (Story 6854): the message quoted into the box, ready for an answer to it.
-                ToolStripMenuItem miReply = new ToolStripMenuItem("&Reply");
+                ToolStripMenuItem miReply = cFancyMenu.Item(mMenu, "&Reply", cFancyMenu.GLYPH_REPLY, cFancyMenu.TINT_REPLY, null, true,
+                    delegate { if (mMenuEntry != null && ReplyClicked != null) ReplyClicked(mMenuEntry); });
                 miReply.ToolTipText = "Quote the whole message in the box below, then type your reply under it.";
-                miReply.Click += delegate { if (mMenuEntry != null && ReplyClicked != null) ReplyClicked(mMenuEntry); };
-                mMenu.Items.Add(miReply);
-                mMenu.Items.Add(miPopup);
-                mMenu.Items.Add(miCopy);
+                ToolStripMenuItem miPopup = cFancyMenu.Item(mMenu, "&Popup", cFancyMenu.GLYPH_POPUP, cFancyMenu.TINT_POPUP, null, true,
+                    delegate { if (mMenuEntry != null && BubbleClicked != null) BubbleClicked(mMenuEntry); });
+                miPopup.ToolTipText = "Open the whole message in a window you can select, edit and copy in.";
+                ToolStripMenuItem miCopy = cFancyMenu.Item(mMenu, "&Copy", cFancyMenu.GLYPH_COPY, cFancyMenu.TINT_COPY, null, true,
+                    delegate { CopyEntry(mMenuEntry); });
+                miCopy.ToolTipText = "Copy the whole message.";
                 mMenu.Closed += delegate { mHover = null; Invalidate(); };
             }
             mMenu.Show(this, e.Location);

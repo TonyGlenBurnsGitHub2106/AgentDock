@@ -924,6 +924,7 @@ namespace AgentDockStandalone {
             pnlLabelRow.BackColor = this.BackColor;
             txtPrompt.BackColor   = blnSys ? SystemColors.Window : aTheme.InputBack;
             txtPrompt.ForeColor   = blnSys ? SystemColors.WindowText : aTheme.InputFore;
+            txtPrompt.MenuTheme   = aTheme;   // Story 7074: the right-click menu in the same colors
             txtPrompt.BorderStyle = blnSys ? BorderStyle.Fixed3D : BorderStyle.FixedSingle;
             lblTarget.ForeColor   = blnSys ? SystemColors.GrayText : aTheme.Caption;
             foreach (Button b in new Button[] { btnSend, btnAnswer, btnCopy, btnClear, btnKeys }) {

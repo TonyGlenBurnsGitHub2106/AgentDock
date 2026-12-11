@@ -11,8 +11,9 @@ namespace AgentDockStandalone {
     //   - a short pause after typing, the text goes to Windows' spell checker (cSpellChecker),
     //   - each problem gets a red wavy underline, drawn after the box paints itself,
     //   - right-click on an underlined word: Windows' suggestions, Add to dictionary, Ignore,
-    //     then the usual Undo / Cut / Copy / Paste / Delete / Select All. Elsewhere the box keeps
-    //     its normal menu.
+    //     then the usual Undo / Cut / Copy / Paste / Delete / Select All.
+    //   - Story 7074: the right-click menu is the dock's own fancy one (cFancyMenu) EVERYWHERE in the
+    //     box, not only on a marked word, in the compose box theme's colors (MenuTheme).
     // The word under the caret is not marked while you are still typing it. Things that are not
     // prose are skipped: a slash command, and any word inside a token holding a path, a URL, code
     // punctuation, a digit, ALL CAPS or camelCase.
@@ -30,6 +31,9 @@ namespace AgentDockStandalone {
         private List<cSpellIssue> mlstIssues = new List<cSpellIssue>();
         private string mstrChecked = "";
         private bool mblnEnabled = true;
+
+        // Story 7074: the theme the right-click menu draws in (set by the compose box with its own).
+        public cComposeTheme MenuTheme { get; set; }
 
         public cSpellTextBox() {
             tmrCheck.Interval = CNST_CHECK_DELAY_MS;
@@ -154,7 +158,7 @@ namespace AgentDockStandalone {
                 CtrlWheel((short)(((long)m.WParam >> 16) & 0xFFFF));
                 return;
             }
-            if (m.Msg == WM_CONTEXTMENU && mblnEnabled && ShowSpellMenu(m.LParam)) return;
+            if (m.Msg == WM_CONTEXTMENU) { ShowMenu(m.LParam); return; }   // Story 7074: always ours
             base.WndProc(ref m);
             if (m.Msg == WM_PAINT) {
                 DrawIssues();
@@ -213,9 +217,9 @@ namespace AgentDockStandalone {
             return null;
         }
 
-        // Right-click (or the menu key) on a marked word: the spelling menu. Anywhere else, false,
-        // and the box shows its normal menu.
-        private bool ShowSpellMenu(IntPtr alParam) {
+        // Right-click (or the menu key): on a marked word the spelling choices come first, then the
+        // edit items; anywhere else just the edit items. Story 7074: always the fancy menu.
+        private void ShowMenu(IntPtr alParam) {
             Point ptClient;
             int intIndex;
             long lng = alParam.ToInt64();
@@ -229,22 +233,28 @@ namespace AgentDockStandalone {
                 ptClient = this.PointToClient(new Point(x, y));
                 intIndex = this.GetCharIndexFromPosition(ptClient);
             }
-            cSpellIssue issue = IssueAt(intIndex);
-            if (issue == null && intIndex > 0) issue = IssueAt(intIndex - 1);
-            if (issue == null) return false;
+            cSpellIssue issue = mblnEnabled ? IssueAt(intIndex) : null;
+            if (issue == null && mblnEnabled && intIndex > 0) issue = IssueAt(intIndex - 1);
 
-            string strWord = this.Text.Substring(issue.Start, issue.Length);
-            ContextMenuStrip menu = new ContextMenuStrip();
+            ContextMenuStrip menu = cFancyMenu.Create(MenuTheme);
             Font fntBold = new Font(menu.Font, FontStyle.Bold);
             menu.Closed += delegate { menu.BeginInvoke(new MethodInvoker(delegate { menu.Dispose(); fntBold.Dispose(); })); };
 
+            if (issue == null) {
+                AddEditItems(menu);
+                menu.Show(this, ptClient);
+                return;
+            }
+            string strWord = this.Text.Substring(issue.Start, issue.Length);
+
             if (issue.Action == cSpellChecker.CNST_ACTION_DELETE) {
-                ToolStripMenuItem mnu = new ToolStripMenuItem("Delete repeated word \"" + strWord + "\"");
-                mnu.Font = fntBold;
+                cFancyMenu.Header(menu, "\"" + strWord + "\" twice in a row");
                 cSpellIssue i0 = issue;
-                mnu.Click += delegate { DeleteRepeat(i0); };
-                menu.Items.Add(mnu);
+                ToolStripMenuItem mnu = cFancyMenu.Item(menu, "Delete the repeated word", cFancyMenu.GLYPH_DELETE, cFancyMenu.TINT_DELETE,
+                    null, true, delegate { DeleteRepeat(i0); });
+                mnu.Font = fntBold;
             } else {
+                cFancyMenu.Header(menu, "\"" + strWord + "\" is not in the dictionary");
                 List<string> lstWords = new List<string>();
                 if (issue.Action == cSpellChecker.CNST_ACTION_REPLACE && !String.IsNullOrEmpty(issue.Replacement))
                     lstWords.Add(issue.Replacement);
@@ -252,51 +262,45 @@ namespace AgentDockStandalone {
                     if (!lstWords.Contains(s)) lstWords.Add(s);
                 }
                 if (lstWords.Count == 0) {
-                    ToolStripMenuItem mnuNone = new ToolStripMenuItem("(no suggestions)");
-                    mnuNone.Enabled = false;
-                    menu.Items.Add(mnuNone);
+                    cFancyMenu.Item(menu, "No suggestions", cFancyMenu.GLYPH_INFO, cFancyMenu.TINT_IGNORE, null, false, null);
                 }
                 foreach (string s in lstWords) {
-                    ToolStripMenuItem mnu = new ToolStripMenuItem(s.Replace("&", "&&"));
-                    mnu.Font = fntBold;
                     string strNew = s;
                     cSpellIssue i1 = issue;
-                    mnu.Click += delegate { Replace(i1, strNew); };
-                    menu.Items.Add(mnu);
+                    ToolStripMenuItem mnu = cFancyMenu.Item(menu, s.Replace("&", "&&"), cFancyMenu.GLYPH_CHECK, cFancyMenu.TINT_WORD,
+                        null, true, delegate { Replace(i1, strNew); });
+                    mnu.Font = fntBold;
+                    mnu.ToolTipText = "Put \"" + s + "\" in place of \"" + strWord + "\".";
                 }
-                menu.Items.Add(new ToolStripSeparator());
-                ToolStripMenuItem mnuAdd = new ToolStripMenuItem("&Add to dictionary");
+                cFancyMenu.Separator(menu);
+                ToolStripMenuItem mnuAdd = cFancyMenu.Item(menu, "&Add to dictionary", cFancyMenu.GLYPH_ADD, cFancyMenu.TINT_ADD,
+                    null, true, delegate { cSpellChecker.Add(strWord); });
                 mnuAdd.ToolTipText = "Windows' own dictionary, shared with every app that uses it.";
-                mnuAdd.Click += delegate { cSpellChecker.Add(strWord); };
-                menu.Items.Add(mnuAdd);
-                ToolStripMenuItem mnuIgnore = new ToolStripMenuItem("&Ignore");
+                ToolStripMenuItem mnuIgnore = cFancyMenu.Item(menu, "&Ignore", cFancyMenu.GLYPH_HIDE, cFancyMenu.TINT_IGNORE,
+                    null, true, delegate { cSpellChecker.Ignore(strWord); });
                 mnuIgnore.ToolTipText = "Stop marking this word until the dock closes.";
-                mnuIgnore.Click += delegate { cSpellChecker.Ignore(strWord); };
-                menu.Items.Add(mnuIgnore);
             }
-            menu.Items.Add(new ToolStripSeparator());
+            cFancyMenu.Separator(menu);
             AddEditItems(menu);
             menu.Show(this, ptClient);
-            return true;
         }
 
         private void AddEditItems(ContextMenuStrip amenu) {
             bool blnSel = this.SelectionLength > 0;
-            AddItem(amenu, "&Undo", this.CanUndo && !this.ReadOnly, delegate { this.Undo(); });
-            amenu.Items.Add(new ToolStripSeparator());
-            AddItem(amenu, "Cu&t", blnSel && !this.ReadOnly, delegate { this.Cut(); });
-            AddItem(amenu, "&Copy", blnSel, delegate { this.Copy(); });
-            AddItem(amenu, "&Paste", !this.ReadOnly && Clipboard.ContainsText(), delegate { this.Paste(); });
-            AddItem(amenu, "&Delete", blnSel && !this.ReadOnly, delegate { ReplaceSelection(""); });
-            amenu.Items.Add(new ToolStripSeparator());
-            AddItem(amenu, "Select &All", this.TextLength > 0, delegate { this.SelectAll(); });
-        }
-
-        private static void AddItem(ContextMenuStrip amenu, string astrText, bool ablnEnabled, EventHandler aact) {
-            ToolStripMenuItem mnu = new ToolStripMenuItem(astrText);
-            mnu.Enabled = ablnEnabled;
-            mnu.Click += aact;
-            amenu.Items.Add(mnu);
+            cFancyMenu.Item(amenu, "&Undo", cFancyMenu.GLYPH_UNDO, cFancyMenu.TINT_UNDO, "Ctrl+Z",
+                this.CanUndo && !this.ReadOnly, delegate { this.Undo(); });
+            cFancyMenu.Separator(amenu);
+            cFancyMenu.Item(amenu, "Cu&t", cFancyMenu.GLYPH_CUT, cFancyMenu.TINT_CUT, "Ctrl+X",
+                blnSel && !this.ReadOnly, delegate { this.Cut(); });
+            cFancyMenu.Item(amenu, "&Copy", cFancyMenu.GLYPH_COPY, cFancyMenu.TINT_COPY, "Ctrl+C",
+                blnSel, delegate { this.Copy(); });
+            cFancyMenu.Item(amenu, "&Paste", cFancyMenu.GLYPH_PASTE, cFancyMenu.TINT_PASTE, "Ctrl+V",
+                !this.ReadOnly && Clipboard.ContainsText(), delegate { this.Paste(); });
+            cFancyMenu.Item(amenu, "&Delete", cFancyMenu.GLYPH_DELETE, cFancyMenu.TINT_DELETE, "Del",
+                blnSel && !this.ReadOnly, delegate { ReplaceSelection(""); });
+            cFancyMenu.Separator(amenu);
+            cFancyMenu.Item(amenu, "Select &All", cFancyMenu.GLYPH_SELECT_ALL, cFancyMenu.TINT_SELECT, "Ctrl+A",
+                this.TextLength > 0, delegate { this.SelectAll(); });
         }
 
         // WinForms' SelectedText setter clears the undo buffer; EM_REPLACESEL with wParam 1 keeps it,

@@ -82,6 +82,7 @@
     <Compile Include="cConsoleInput.cs" />
     <Compile Include="cComposeBox.cs" />
     <Compile Include="cSpellChecker.cs" />
+    <Compile Include="cFancyMenu.cs" />
     <Compile Include="cSpellTextBox.cs" />
     <Compile Include="cQuestionStyle.cs" />
     <Compile Include="cSlashCommands.cs" />
