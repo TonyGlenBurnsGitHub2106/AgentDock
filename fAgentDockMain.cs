@@ -207,6 +207,8 @@ namespace AgentDockStandalone {
         private void ToggleConversationPanes() {
             bool blnOn = !mblnConversationPanes;
             string strProblem = null;
+            // Story 7095: the three views are one at a time, so conversation panes end a single conversation.
+            if (blnOn && mblnSingle) EndSingleConversation();
             // Story 7017 (Tony: "if I check conversations, then compose should uncheck"): one or the
             // other, so turning conversation panes on turns Show Compose Box off, and it stays off
             // when they end.
@@ -225,6 +227,77 @@ namespace AgentDockStandalone {
         }
 
         private ToolStripMenuItem mnuConversationPanes;
+
+        // ---------------------------------------------------------------- single conversation
+
+        // Story 7095 (Tony: "I need a third option. We have compose panes, conversation panes. I need
+        // a Conversation Pane that hides other panes. It is basically a maximized compose pane."):
+        // the dock's own compose box, held full screen in Run conversation. Its Send to list picks
+        // which pane's conversation fills the dock; the other panes and every terminal hide and
+        // keep running. Remembered. One of three, with Show Compose Box and Conversation Panes.
+        // Dock (the Full Screen button) ends it and leaves the compose box under the panes.
+        private bool mblnSingle;
+        private bool mblnSettingSingle;     // true while this code moves Full Screen itself
+        private ToolStripMenuItem mnuSingle;
+
+        private void ApplySingleConversation(bool ablnOn) {
+            if (mnuSingle != null) mnuSingle.Checked = ablnOn;
+            if (ablnOn == mblnSingle) return;
+            mblnSettingSingle = true;
+            try {
+                mblnSingle = ablnOn;
+                if (ablnOn) {
+                    if (mblnConversationPanes) ApplyConversationPanes(false);
+                    mCompose.SetShown(true);
+                    mCompose.EnterSingleConversation();
+                    mCompose.FocusPrompt();
+                } else {
+                    mCompose.LeaveFullScreen();
+                    mCompose.SetShown(cDockSettings.ShowComposeBox);
+                    msplCompose.Visible = mCompose.Visible;
+                    if (mPanes != null) mPanes.ReTile();
+                }
+            } finally {
+                mblnSettingSingle = false;
+            }
+        }
+
+        private void ToggleSingleConversation() {
+            bool blnOn = !mblnSingle;
+            string strProblem = null;
+            bool blnComposeOff = blnOn && cDockSettings.ShowComposeBox;
+            bool blnPanesOff   = blnOn && mblnConversationPanes;
+            try {
+                if (blnComposeOff) cDockSettings.Save(cDockSettings.HidePaneTitleBars, cDockSettings.StartAsAdministrator, false);
+                if (blnPanesOff) cDockSettings.SaveConversationPanes(false);
+                cDockSettings.SaveSingleConversation(blnOn);
+            } catch (Exception ex) { strProblem = ex.Message; }
+            if (blnComposeOff) mnuShowCompose.Checked = false;
+            ApplySingleConversation(blnOn);
+            this.tslStatus.Text = (blnOn
+                    ? "Single conversation: the pane in Send to fills the dock. Pick another pane in Send to. Dock brings the panes back."
+                    : "The terminals are back.")
+                + (blnComposeOff ? " Show Compose Box is off." : "")
+                + (blnPanesOff ? " Conversation panes are off." : "")
+                + (strProblem == null ? "" : " Not remembered: " + strProblem);
+        }
+
+        // Ends a single conversation (and remembers it) because another view was chosen.
+        private void EndSingleConversation() {
+            try { cDockSettings.SaveSingleConversation(false); } catch { /* not remembered, no harm */ }
+            ApplySingleConversation(false);
+        }
+
+        // Dock pressed in a single conversation: the box stays, under the panes, as Show Compose Box.
+        private void DockFromSingleConversation() {
+            mblnSingle = false;
+            if (mnuSingle != null) mnuSingle.Checked = false;
+            try {
+                cDockSettings.SaveSingleConversation(false);
+                cDockSettings.Save(cDockSettings.HidePaneTitleBars, cDockSettings.StartAsAdministrator, true);
+            } catch { /* not remembered, no harm */ }
+            mnuShowCompose.Checked = true;
+        }
 
         // The Pane Theme menu for one pane (Story 6846): follow the dock, or its own colors, its
         // own bubbles, or both. Used by Settings -> Pane Theme (for the current pane) and by a
@@ -394,8 +467,19 @@ namespace AgentDockStandalone {
                 ReTileIfMultiple();
                 UpdateStatus();
             }
+            // A single conversation was on when the dock last closed (Story 7095). A config with
+            // more than one view on (edited by hand) gets this one, and the others are saved off.
+            if (cDockSettings.SingleConversation) {
+                try {
+                    if (cDockSettings.ShowComposeBox) cDockSettings.Save(cDockSettings.HidePaneTitleBars, cDockSettings.StartAsAdministrator, false);
+                    if (cDockSettings.ConversationPanes) cDockSettings.SaveConversationPanes(false);
+                } catch { }
+                if (mnuShowCompose != null) mnuShowCompose.Checked = false;
+                if (mnuConversationPanes != null) mnuConversationPanes.Checked = false;
+                ApplySingleConversation(true);
+            }
             // Conversation panes were on when the dock last closed (Story 6846).
-            if (cDockSettings.ConversationPanes) {
+            else if (cDockSettings.ConversationPanes) {
                 // Story 7017: one or the other. A config from before then may have both on:
                 // conversation panes win, as they always did on screen, and the menu says so.
                 if (cDockSettings.ShowComposeBox) {
@@ -1300,6 +1384,12 @@ namespace AgentDockStandalone {
             mnuConversationPanes.Checked = cDockSettings.ConversationPanes;
             mnuConversationPanes.Click += delegate { ToggleConversationPanes(); };
             mnuSettings.DropDownItems.Add(mnuConversationPanes);
+            // Single Conversation (Story 7095): one conversation fills the dock, picked in Send to.
+            mnuSingle = new ToolStripMenuItem("S&ingle Conversation");
+            mnuSingle.ToolTipText = "Hide the terminals and the other panes and show one conversation, filling the dock. Pick the pane in Send to. Dock brings the panes back. Remembered.";
+            mnuSingle.Checked = cDockSettings.SingleConversation;
+            mnuSingle.Click += delegate { ToggleSingleConversation(); };
+            mnuSettings.DropDownItems.Add(mnuSingle);
             // Hide Working Notes (Story 6846, Tony: "I want the option to see or not see the echoed
             // thoughts at a toggle"): only the agent's last message of each turn shows.
             ToolStripMenuItem mnuHideNotes = new ToolStripMenuItem("&Hide Working Notes");
@@ -1381,6 +1471,8 @@ namespace AgentDockStandalone {
             }
             this.ResumeLayout(true);
             if (!ablnFull && mPanes != null) mPanes.ReTile();
+            // Story 7095: Dock pressed in a single conversation ends it.
+            if (!ablnFull && mblnSingle && !mblnSettingSingle) DockFromSingleConversation();
         }
 
         // Settings -> Compose Box Theme (Story 6845): every theme, the current one ticked.
@@ -1460,9 +1552,13 @@ namespace AgentDockStandalone {
             // Story 7017 (Tony: "If I check compose, then conversations should uncheck"): the two
             // are one or the other, so showing the box ends conversation panes.
             bool blnEnded = blnShow && mblnConversationPanes && EndConversationPanesForCompose();
+            // Story 7095: and a single conversation, which leaves the box under the panes.
+            bool blnEndedSingle = blnShow && mblnSingle;
+            if (blnEndedSingle) EndSingleConversation();
             ApplyComposeBox(blnShow);
             this.tslStatus.Text = (blnShow ? "Compose box shown." : "Compose box hidden.")
                 + (blnEnded ? " Conversation panes are off." : "")
+                + (blnEndedSingle ? " Single conversation is off." : "")
                 + (strProblem == null ? "" : " Not remembered: " + strProblem);
         }
 
@@ -1476,7 +1572,7 @@ namespace AgentDockStandalone {
         private void ApplyComposeBox(bool ablnShow) {
             mnuShowCompose.Checked = ablnShow;
             // Conversation panes hide the dock's own box: the setting is kept for when they end.
-            if (mblnConversationPanes) return;
+            if (mblnConversationPanes || mblnSingle) return;
             if (mCompose.Visible == ablnShow) return;
             mCompose.SetShown(ablnShow);
             if (mPanes != null) mPanes.ReTile();
@@ -1501,6 +1597,7 @@ namespace AgentDockStandalone {
             bool blnCompose = cDockSettings.ShowComposeBox;
             // Story 7017: the compose box and conversation panes are one or the other.
             if (blnCompose && !blnWasCompose && mblnConversationPanes) EndConversationPanesForCompose();
+            if (blnCompose && !blnWasCompose && mblnSingle) EndSingleConversation();   // Story 7095
             if (blnCompose != blnWasCompose) ApplyComposeBox(blnCompose);
             this.tslStatus.Text = "Settings saved.";
             bool blnAdmin = cDockSettings.StartAsAdministrator;

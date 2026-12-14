@@ -334,6 +334,13 @@ namespace AgentDockStandalone {
             if (chkFull.Checked) chkFull.Checked = false;
         }
 
+        // Single conversation (Story 7095): the box fills the dock and shows the Run conversation
+        // of the pane in Send to. Pressing Dock afterwards hands the panes back.
+        public void EnterSingleConversation() {
+            if (!IsCard && cboUpMode.SelectedIndex != (int)eUpMode.Live) cboUpMode.SelectedIndex = (int)eUpMode.Live;
+            if (!chkFull.Checked) chkFull.Checked = true;
+        }
+
         // Whether the box is switched on. Visible alone cannot say: it is false while the dock
         // itself is not on screen yet, and Run conversation then never started (1.0.35).
         private bool mblnShown;
@@ -1102,7 +1109,7 @@ namespace AgentDockStandalone {
             Control ctlActive = frmDock.ActiveControl;
             bool blnMine = this.ContainsFocus || (ctlActive != null && this.Contains(ctlActive))
                 || (DateTime.Now - mdtSent).TotalSeconds < 30;
-            if (!blnMine && !IsCard && !cDockSettings.ConversationPanes) return;
+            if (!blnMine && !IsCard && !cDockSettings.ConversationPanes && !cDockSettings.SingleConversation) return;
             bool blnActivate = blnMine && frmDock.IsHandleCreated && Win32.GetForegroundWindow() == frmDock.Handle;
             OpenKeys(true, blnActivate);
         }

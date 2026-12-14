@@ -59,6 +59,11 @@ namespace AgentDockStandalone {
         // conversation with a text box to write in. Settings -> Conversation Panes. Off by default.
         public const string KEY_CONVERSATION_PANES = "ConversationPanes";
 
+        // Single conversation (Story 7095, Tony: "a Conversation Pane that hides other panes. It is
+        // basically a maximized compose pane"): the compose box fills the dock showing the Run
+        // conversation of the pane in its Send to list; the terminals hide. Off by default.
+        public const string KEY_SINGLE_CONVERSATION = "SingleConversation";
+
         private static readonly Dictionary<string, string> mdicValues =
             new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         private static string mstrConfigFolder;
@@ -142,6 +147,15 @@ namespace AgentDockStandalone {
 
         public static void SaveConversationPanes(bool ablnOn) {
             mdicValues[KEY_CONVERSATION_PANES] = ablnOn ? "true" : "false";
+            Save(HidePaneTitleBars, StartAsAdministrator, ShowComposeBox);
+        }
+
+        public static bool SingleConversation {
+            get { return ReadBool(KEY_SINGLE_CONVERSATION, false); }
+        }
+
+        public static void SaveSingleConversation(bool ablnOn) {
+            mdicValues[KEY_SINGLE_CONVERSATION] = ablnOn ? "true" : "false";
             Save(HidePaneTitleBars, StartAsAdministrator, ShowComposeBox);
         }
 
@@ -439,6 +453,10 @@ namespace AgentDockStandalone {
                  + "# true: every terminal hides and is replaced by its conversation with a box to write in.\r\n"
                  + "#   The terminals keep running. Settings -> Conversation Panes switches it.\r\n"
                  + KEY_CONVERSATION_PANES + " = " + (ConversationPanes ? "true" : "false") + "\r\n"
+                 + "\r\n"
+                 + "# true: one conversation fills the dock, the pane picked in its Send to list; the other\r\n"
+                 + "#   panes and the terminals hide and keep running. Settings -> Single Conversation.\r\n"
+                 + KEY_SINGLE_CONVERSATION + " = " + (SingleConversation ? "true" : "false") + "\r\n"
                  + "\r\n"
                  + "# true: the conversation shows only the agent's last message of each turn, not the\r\n"
                  + "#   working notes it writes along the way. Settings -> Hide Working Notes.\r\n"

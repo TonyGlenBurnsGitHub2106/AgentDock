@@ -59,7 +59,7 @@ to restart the dock right away; your open panes keep running and come back in.
 
 **Settings -> Show Compose Box** turns the compose box on or off in one click, no dialog. The tick
 shows whether it is on, and the dock remembers it.
-The compose box and **Conversation Panes** are one or the other: ticking one unticks the other.
+The compose box, **Conversation Panes** and **Single Conversation** are one at a time: ticking one unticks the others.
 Conversation panes each have their own box, so the dock's box is not needed while they are on.
 
 **Settings -> Update Agent Dock** gets the newest version. The dock asks first, and the question
@@ -123,6 +123,7 @@ there instead.
 ### Settings
 - **Show Compose Box**, **Agent Dock Settings...**, **Open Config Folder**, **Update Agent Dock**: see **Settings** above.
 - **Conversation Panes**: see **Conversation panes** below.
+- **Single Conversation**: see **Single conversation** below.
 - **Check Spelling**: see **The compose box** below.
 - **Hide Working Notes**, **Palette**, **Compose Box Theme**, **Bubble Style**, **Pane Theme**: see **The compose box** below.
 
@@ -358,6 +359,17 @@ no record before the first message. Write in its box and the conversation appear
 The terminals keep running, hidden. A pane opened or closed while conversation panes are on gets or
 loses its conversation pane within a second. The dock's own compose box is hidden meanwhile and comes
 back as it was when you turn conversation panes off. The dock remembers the setting.
+
+## Single conversation
+
+**Settings -> Single Conversation** shows one conversation filling the whole dock: the compose box,
+held full screen in **Run conversation**. The terminals and the other panes hide and keep running.
+Pick which pane you are talking to in the box's **Send to** list, and its conversation takes the dock.
+Think of it as one conversation pane, maximized, with a way to switch panes.
+
+Ticking it unticks **Show Compose Box** and **Conversation Panes**. Press **Dock** (the Full Screen button)
+to bring the panes back: the compose box stays under them, as Show Compose Box. Ticking Show Compose Box
+or Conversation Panes also ends it. The dock remembers the setting.
 
 ## Menus and the Keys window
 
