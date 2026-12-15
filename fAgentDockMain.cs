@@ -1421,6 +1421,20 @@ namespace AgentDockStandalone {
                 this.tslStatus.Text = strMsg + (strProblem == null ? "" : " Not remembered: " + strProblem);
             };
             mnuSettings.DropDownItems.Add(mnuSpell);
+            // Formatting Bar (Story 7096): bold, italic and lists over every compose box, as in Echo's notes.
+            ToolStripMenuItem mnuFormatBar = new ToolStripMenuItem("&Formatting Bar");
+            mnuFormatBar.ToolTipText = "Show the Bold, Italic, Bullets, Numbers and Indent buttons over the compose box. The keys work either way. Remembered.";
+            mnuFormatBar.Checked = cDockSettings.FormatBar;
+            mnuFormatBar.Click += delegate {
+                bool blnOn = !cDockSettings.FormatBar;
+                string strProblem = null;
+                try { cDockSettings.SaveFormatBar(blnOn); } catch (Exception ex) { strProblem = ex.Message; }
+                mnuFormatBar.Checked = blnOn;
+                cFormatBar.RaiseSettingChanged();
+                this.tslStatus.Text = (blnOn ? "Formatting bar shown." : "Formatting bar hidden. Ctrl+B, Ctrl+I and Ctrl+Shift+8 / 7 still work.")
+                    + (strProblem == null ? "" : " Not remembered: " + strProblem);
+            };
+            mnuSettings.DropDownItems.Add(mnuFormatBar);
             // The Palette (Story 6846): try colors, bubbles and fonts, then save for all or one pane.
             ToolStripMenuItem mnuPalette = new ToolStripMenuItem("Pa&lette");
             mnuPalette.ToolTipText = "Try colors, bubbles and fonts with a live preview, then save them for all panes or one.";

@@ -86,6 +86,8 @@
     <Compile Include="cReplyChip.cs" />
     <Compile Include="cReplyQuote.cs" />
     <Compile Include="cSpellTextBox.cs" />
+    <Compile Include="cRichFormat.cs" />
+    <Compile Include="cFormatBar.cs" />
     <Compile Include="cQuestionStyle.cs" />
     <Compile Include="cSlashCommands.cs" />
     <Compile Include="cSlashScreen.cs" />

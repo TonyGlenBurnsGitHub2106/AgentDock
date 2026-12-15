@@ -125,6 +125,7 @@ there instead.
 - **Conversation Panes**: see **Conversation panes** below.
 - **Single Conversation**: see **Single conversation** below.
 - **Check Spelling**: see **The compose box** below.
+- **Formatting Bar**: see **The compose box** below.
 - **Hide Working Notes**, **Palette**, **Compose Box Theme**, **Bubble Style**, **Pane Theme**: see **The compose box** below.
 
 ### Help
@@ -145,12 +146,29 @@ reach your agent while the dock is in front.
 Turn it on with **Settings -> Show Compose Box** (or in **Settings -> Agent Dock Settings**). Off, the dock shows
 no compose box at all.
 
-It is a plain Windows text box across the bottom of the dock. Write your prompt there the way
+It is a text box across the bottom of the dock. Write your prompt there the way
 you write in any Windows app: click anywhere in the text, select with the mouse, Ctrl+A, Ctrl+X,
 Ctrl+C, Ctrl+V, Ctrl+Z. The usual keys move and select: Ctrl+Left / Right by word, Home / End,
 Ctrl+Home / End, and with Shift each of them selects (Ctrl+Shift+Left selects a word, Ctrl+Shift+End
 to the end).
 
+- **Formatting**, as in Echo's notes. The bar over the text has **B** (bold), **I** (italic), bullets,
+  **1.** (a numbered list), outdent, indent and **</>**. What you see is formatted: bold looks bold, a
+  bullet is a bullet. The agent is sent the same thing as markdown (**bold**, *italic*, "- " bullets,
+  "1. " numbers, four spaces a level), which every agent reads. The keys work with or without the bar:
+  **Ctrl+B**, **Ctrl+I**, **Ctrl+Shift+8** (bullets), **Ctrl+Shift+7** (numbers), and on a list line
+  **Tab** / **Shift+Tab** to indent or outdent. **Shift+Enter** starts a new line, and a new list item
+  in a list; Shift+Enter on an empty item ends the list. Indent on a plain line makes it a bullet.
+  **</>** shows the marks themselves, the text exactly as it is sent, for a fix by hand; press it again
+  to go back. Hide the bar with **Settings -> Formatting Bar**.
+  - **Copy** (the button, Ctrl+C or the right-click menu) takes the formatting along: paste into
+    Outlook, Teams, Gmail or Word and it arrives bold, italic and in lists. Pasted into Notepad or a
+    terminal it is the markdown text.
+  - **Paste** keeps bold, italic and lists from a web page, Outlook, Teams or Word, and nothing else
+    (no fonts, colors, sizes or pictures). Plain text comes in plain.
+  - **Up** brings back a prompt with its formatting. A prompt that would not come back exactly as
+    it was sent (a code block, "* " bullets) comes back as plain text, so it is never changed by
+    being shown.
 - **Spelling** is checked as you write, by Windows' own spell checker (the one Edge and Notepad
   use, so nothing to install). A misspelled word gets a red wavy underline once you move past it.
   **Right-click** it for Windows' suggestions (pick one to put it in; Ctrl+Z takes it back),

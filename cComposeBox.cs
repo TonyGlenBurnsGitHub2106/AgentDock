@@ -43,6 +43,7 @@ namespace AgentDockStandalone {
         private readonly Splitter          splPrompt = new Splitter();
         // Story 7075: the text box and, over it while you reply, what you are replying to.
         private readonly Panel             pnlInput  = new Panel();
+        private cFormatBar                 barFormat;   // Story 7096
         private readonly cReplyChip        chpReply  = new cReplyChip();
         private readonly Splitter          splSend   = new Splitter();
         private readonly Panel             pnlRight  = new Panel();
@@ -241,10 +242,9 @@ namespace AgentDockStandalone {
             pnlRight.Controls.Add(tblButtons);
 
             txtPrompt.Multiline     = true;
-            txtPrompt.AcceptsReturn = true;
             txtPrompt.AcceptsTab    = false;
             txtPrompt.WordWrap      = true;
-            txtPrompt.ScrollBars    = ScrollBars.Vertical;
+            txtPrompt.ScrollBars    = RichTextBoxScrollBars.Vertical;
             txtPrompt.Dock          = DockStyle.Fill;
             txtPrompt.Font          = new Font("Consolas", 10F);
             txtPrompt.KeyDown      += new KeyEventHandler(Prompt_KeyDown);
@@ -288,6 +288,12 @@ namespace AgentDockStandalone {
             chpReply.Dropped += delegate { DropReply(); };
             pnlInput.Dock = DockStyle.Fill;
             pnlInput.Controls.Add(txtPrompt);
+            // Story 7096: the formatting bar (Bold, Italic, lists), between the reply strip and the text.
+            barFormat = new cFormatBar(txtPrompt);
+            barFormat.HeightChanged += delegate(int aintDelta) {
+                if (mblnLive) pnlInput.Height = Math.Max(CNST_LIVE_PROMPT_HEIGHT, pnlInput.Height + aintDelta);
+            };
+            pnlInput.Controls.Add(barFormat);
             pnlInput.Controls.Add(chpReply);
             pnlLeft.Controls.Add(pnlInput);
 
@@ -383,7 +389,8 @@ namespace AgentDockStandalone {
             pnlLeft.SuspendLayout();
             if (blnLive) {
                 pnlInput.Dock   = DockStyle.Bottom;
-                pnlInput.Height = CNST_LIVE_PROMPT_HEIGHT + (chpReply.Visible ? chpReply.Height : 0);
+                pnlInput.Height = CNST_LIVE_PROMPT_HEIGHT + (chpReply.Visible ? chpReply.Height : 0)
+                                + (barFormat.Visible ? barFormat.Height : 0);
                 splPrompt.Visible = true;
                 vwLive.Visible    = true;
             } else {
@@ -965,6 +972,7 @@ namespace AgentDockStandalone {
             txtPrompt.MenuTheme   = aTheme;   // Story 7074: the right-click menu in the same colors
             pnlInput.BackColor    = blnSys ? SystemColors.Window : aTheme.InputBack;   // Story 7075
             chpReply.ApplyTheme(aTheme);
+            barFormat.ApplyTheme(aTheme);   // Story 7096
             txtPrompt.BorderStyle = blnSys ? BorderStyle.Fixed3D : BorderStyle.FixedSingle;
             lblTarget.ForeColor   = blnSys ? SystemColors.GrayText : aTheme.Caption;
             foreach (Button b in new Button[] { btnSend, btnAnswer, btnCopy, btnClear, btnKeys }) {
@@ -1860,15 +1868,13 @@ namespace AgentDockStandalone {
         private const int CNST_CONVERSATION_MAX = 200;
 
         // Copy: the selection, or the whole box when nothing is selected.
+        // Story 7096: with its formatting, so it pastes formatted into Outlook, Teams, Gmail or Word.
         private void CopySelection() {
-            string strText = txtPrompt.SelectionLength > 0 ? txtPrompt.SelectedText : txtPrompt.Text;
-            if (strText.Length == 0) { mactStatus("Nothing to copy."); txtPrompt.Focus(); return; }
-            try {
-                Clipboard.SetText(strText);
-                mactStatus(txtPrompt.SelectionLength > 0 ? "Copied the selection." : "Copied all of it (nothing was selected).");
-            } catch (Exception ex) {
-                mactStatus("Not copied: " + ex.Message);
-            }
+            if (txtPrompt.TextLength == 0) { mactStatus("Nothing to copy."); txtPrompt.Focus(); return; }
+            bool blnSel = txtPrompt.SelectionLength > 0;
+            string strCopied = txtPrompt.CopyRich(true);
+            if (strCopied == null) mactStatus("Not copied: the clipboard is busy. Try again.");
+            else mactStatus(blnSel ? "Copied the selection." : "Copied all of it (nothing was selected).");
             txtPrompt.Focus();
         }
 
@@ -1894,7 +1900,7 @@ namespace AgentDockStandalone {
                 SetPrompt(mstrDraft);
                 return true;
             }
-            if (mintHistoryAt < 0 && !blnSwitched) mstrDraft = txtPrompt.Text;
+            if (mintHistoryAt < 0 && !blnSwitched) mstrDraft = txtPrompt.Markdown;
             mintHistoryAt = intAt;
             cHistoryEntry entry = mlstBrowse[intAt];
             SetPrompt(entry.Text);
@@ -1909,9 +1915,9 @@ namespace AgentDockStandalone {
 
         // A Windows text box breaks lines only at CR LF. Prompts come back from the agent's record
         // with bare LF (or CR) line breaks, which the box would run together, so they become CR LF.
+        // Story 7096: the box is a rich text box now; markdown comes back formatted when it can.
         private void SetPrompt(string astrText) {
-            string strText = (astrText ?? "").Replace("\r\n", "\n").Replace('\r', '\n').Replace("\n", "\r\n");
-            txtPrompt.Text           = strText;
+            txtPrompt.SetMarkdown(astrText ?? "");
             txtPrompt.SelectionStart = txtPrompt.TextLength;
             txtPrompt.ScrollToCaret();
         }
@@ -1923,7 +1929,7 @@ namespace AgentDockStandalone {
         // ablnNow (Ctrl+Enter, Story 7039): type it in even while the pane waits on a question.
         private void Send(bool ablnNow) {
             if (mblnSending) return;
-            string strText = txtPrompt.Text;
+            string strText = txtPrompt.Markdown;   // Story 7096: the agent reads the marks
             if (strText.Trim().Length == 0) {
                 if (chpReply.HasQuote) mactStatus("Type your reply under the quote first (or drop the quote with its X).");
                 return;
@@ -2263,10 +2269,10 @@ namespace AgentDockStandalone {
         // What is typed here and not yet sent (Story 6913): the dock keeps it across an update.
         // Setting it never overwrites text already in the box.
         public string Draft {
-            get { return txtPrompt.Text; }
+            get { return txtPrompt.Markdown; }   // Story 7096: with its formatting, as markdown
             set {
                 if (String.IsNullOrEmpty(value) || txtPrompt.TextLength > 0) return;
-                txtPrompt.Text = value;
+                txtPrompt.SetMarkdown(value);
                 txtPrompt.SelectionStart = txtPrompt.TextLength;
             }
         }
