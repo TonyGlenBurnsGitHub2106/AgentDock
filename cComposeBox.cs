@@ -44,6 +44,8 @@ namespace AgentDockStandalone {
         // Story 7075: the text box and, over it while you reply, what you are replying to.
         private readonly Panel             pnlInput  = new Panel();
         private cFormatBar                 barFormat;   // Story 7096
+        private readonly cFormatToggle     togFormat = new cFormatToggle();
+        private bool                       mblnFormatOpen;
         private readonly cReplyChip        chpReply  = new cReplyChip();
         private readonly Splitter          splSend   = new Splitter();
         private readonly Panel             pnlRight  = new Panel();
@@ -288,12 +290,13 @@ namespace AgentDockStandalone {
             chpReply.Dropped += delegate { DropReply(); };
             pnlInput.Dock = DockStyle.Fill;
             pnlInput.Controls.Add(txtPrompt);
-            // Story 7096: the formatting bar (Bold, Italic, lists), between the reply strip and the text.
+            // Story 7096: the formatting bar (Bold, Italic, Underline, lists) under the text. Round two: hidden
+            // until the small "A" in the text's lower right corner shows it (as LeonardoWeb's notes do).
             barFormat = new cFormatBar(txtPrompt);
-            barFormat.HeightChanged += delegate(int aintDelta) {
-                if (mblnLive) pnlInput.Height = Math.Max(CNST_LIVE_PROMPT_HEIGHT, pnlInput.Height + aintDelta);
-            };
             pnlInput.Controls.Add(barFormat);
+            togFormat.Toggled += delegate { ShowFormatBar(!mblnFormatOpen); };
+            pnlInput.Controls.Add(togFormat);
+            pnlInput.Resize += delegate { PlaceFormatToggle(); };
             pnlInput.Controls.Add(chpReply);
             pnlLeft.Controls.Add(pnlInput);
 
@@ -390,7 +393,7 @@ namespace AgentDockStandalone {
             if (blnLive) {
                 pnlInput.Dock   = DockStyle.Bottom;
                 pnlInput.Height = CNST_LIVE_PROMPT_HEIGHT + (chpReply.Visible ? chpReply.Height : 0)
-                                + (barFormat.Visible ? barFormat.Height : 0);
+                                + (mblnFormatOpen ? barFormat.Height : 0);
                 splPrompt.Visible = true;
                 vwLive.Visible    = true;
             } else {
@@ -973,6 +976,7 @@ namespace AgentDockStandalone {
             pnlInput.BackColor    = blnSys ? SystemColors.Window : aTheme.InputBack;   // Story 7075
             chpReply.ApplyTheme(aTheme);
             barFormat.ApplyTheme(aTheme);   // Story 7096
+            togFormat.ApplyTheme(aTheme);
             txtPrompt.BorderStyle = blnSys ? BorderStyle.Fixed3D : BorderStyle.FixedSingle;
             lblTarget.ForeColor   = blnSys ? SystemColors.GrayText : aTheme.Caption;
             foreach (Button b in new Button[] { btnSend, btnAnswer, btnCopy, btnClear, btnKeys }) {
@@ -1868,6 +1872,31 @@ namespace AgentDockStandalone {
         private const int CNST_CONVERSATION_MAX = 200;
 
         // Copy: the selection, or the whole box when nothing is selected.
+        // Story 7096, round two: the "A" shows or hides the formatting bar. In Run conversation the box grows by the
+        // bar's height, so the text keeps its room (the conversation above keeps its bottom edge).
+        private void ShowFormatBar(bool ablnOn) {
+            if (ablnOn == mblnFormatOpen) return;
+            mblnFormatOpen = ablnOn;
+            int intH = barFormat.Height;
+            pnlInput.SuspendLayout();
+            barFormat.Visible = ablnOn;
+            if (mblnLive) pnlInput.Height = Math.Max(CNST_LIVE_PROMPT_HEIGHT, pnlInput.Height + (ablnOn ? intH : -intH));
+            pnlInput.ResumeLayout(true);
+            togFormat.On = ablnOn;
+            PlaceFormatToggle();
+            txtPrompt.Focus();
+        }
+
+        // The "A" sits in the lower right corner, left of the text's scroll bar, and stays there whether the bar
+        // is shown (it is then at the bar's right end) or not.
+        private void PlaceFormatToggle() {
+            int x = pnlInput.ClientSize.Width - togFormat.Width - SystemInformation.VerticalScrollBarWidth - 4;
+            int y = pnlInput.ClientSize.Height - togFormat.Height - 3;
+            togFormat.Location = new Point(Math.Max(0, x), Math.Max(0, y));
+            barFormat.RightReserve = togFormat.Width + SystemInformation.VerticalScrollBarWidth + 8;
+            togFormat.BringToFront();
+        }
+
         // Story 7096: with its formatting, so it pastes formatted into Outlook, Teams, Gmail or Word.
         private void CopySelection() {
             if (txtPrompt.TextLength == 0) { mactStatus("Nothing to copy."); txtPrompt.Focus(); return; }

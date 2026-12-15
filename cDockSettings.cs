@@ -199,18 +199,6 @@ namespace AgentDockStandalone {
             Save(HidePaneTitleBars, StartAsAdministrator, ShowComposeBox);
         }
 
-        // The formatting bar over every compose box (Story 7096). On by default. The formatting keys
-        // (Ctrl+B, Ctrl+I, Ctrl+Shift+8 / 7, Tab on a list line) work either way.
-        public const string KEY_FORMAT_BAR = "FormatBar";
-
-        public static bool FormatBar {
-            get { return ReadBool(KEY_FORMAT_BAR, true); }
-        }
-
-        public static void SaveFormatBar(bool ablnOn) {
-            mdicValues[KEY_FORMAT_BAR] = ablnOn ? "true" : "false";
-            Save(HidePaneTitleBars, StartAsAdministrator, ShowComposeBox);
-        }
 
         // The text size of the formatted answer popup in percent (Story 6912), set with Smaller /
         // Larger in the popup.
@@ -495,10 +483,6 @@ namespace AgentDockStandalone {
                  + "# true: misspelled words in the compose box get a red wavy underline, with suggestions\r\n"
                  + "#   on right-click (Windows' own spell checker). Settings -> Check Spelling.\r\n"
                  + KEY_SPELL_CHECK + " = " + (SpellCheck ? "true" : "false") + "\r\n"
-                 + "\r\n"
-                 + "# true: a bar of formatting buttons (bold, italic, lists) over every compose box.\r\n"
-                 + "#   The formatting keys work either way. Settings -> Formatting Bar.\r\n"
-                 + KEY_FORMAT_BAR + " = " + (FormatBar ? "true" : "false") + "\r\n"
                  + "\r\n"
                  + "# The text size of the formatted answer popup, in percent. Set with Smaller and Larger\r\n"
                  + "#   in the popup itself.\r\n"

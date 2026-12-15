@@ -457,7 +457,10 @@ namespace AgentDockShared {
                     bool blnCtrl  = Down(VK_CONTROL);
                     bool blnShift = Down(VK_SHIFT);
                     Action act = null;
-                    if (IsEditingKey(k.vkCode) && DockTextBoxHasFocus(mintHostThread)) {
+                    // Story 7096, round two: Ctrl+U underlines in the compose box, so there it is not New
+                    // Unparented Pane (the menu still opens one).
+                    bool blnTextKey = IsEditingKey(k.vkCode) || (blnCtrl && !blnShift && k.vkCode == VK_U);
+                    if (blnTextKey && DockTextBoxHasFocus(mintHostThread)) {
                         // Typing in the dock's own text box (the compose box): Ctrl+Shift+Arrow
                         // selects a word there, so the dock leaves editing keys alone (Story 6826).
                     } else if (blnCtrl && blnShift) {
@@ -509,6 +512,7 @@ namespace AgentDockShared {
         private const int VK_MENU        = 0x12;
         private const int VK_PRIOR       = 0x21;   // Page Up; 0x21..0x28 is PgUp PgDn End Home Left Up Right Down
         private const int VK_DOWN        = 0x28;
+        private const int VK_U           = 0x55;
         private const int VK_LEFT        = 0x25;
         private const int VK_RIGHT       = 0x27;
         private const int VK_M           = 0x4D;

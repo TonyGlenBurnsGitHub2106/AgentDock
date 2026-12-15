@@ -23,7 +23,7 @@ namespace AgentDockStandalone {
     // Story 7096: now a RichTextBox, so the compose box can hold formatting like Echo's notes: bold,
     // italic, bulleted and numbered lists with levels (see cRichFormat). What you see is formatted;
     // Markdown is what the agent is sent. A paste keeps only those kinds of formatting (from a copy's
-    // HTML: a web page, Outlook, Teams, Word), never fonts or colors. A copy carries HTML and RTF
+    // HTML: a web page, Outlook, Teams, Word), never fonts or colors. Underline too (round two, Ctrl+U), sent as <u>. A copy carries HTML and RTF
     // besides the markdown text, so Outlook, Teams, Gmail or Word paste it formatted. RichEdit's own
     // formatting shortcuts (alignment, underline, sizes) are switched off: only the kinds kept work.
     internal sealed class cSpellTextBox : RichTextBox {
@@ -372,6 +372,7 @@ namespace AgentDockStandalone {
         private const uint CFM_SIZE        = 0x80000000;
         private const uint CFE_BOLD        = 0x00000001;
         private const uint CFE_ITALIC      = 0x00000002;
+        private const uint CFE_UNDERLINE   = 0x00000004;
         private const uint PFM_STARTINDENT = 0x00000001;
         private const uint PFM_OFFSET      = 0x00000004;
         private const uint PFM_NUMBERING   = 0x00000020;
@@ -597,6 +598,7 @@ namespace AgentDockStandalone {
 
         public bool SelectionIsBold   { get { return HasEffect(CFM_BOLD, CFE_BOLD); } }
         public bool SelectionIsItalic { get { return HasEffect(CFM_ITALIC, CFE_ITALIC); } }
+        public bool SelectionIsUnderline { get { return HasEffect(CFM_UNDERLINE, CFE_UNDERLINE); } }
 
         private bool HasEffect(uint acfm, uint acfe) {
             if (!this.IsHandleCreated || mblnRaw) return false;
@@ -607,6 +609,7 @@ namespace AgentDockStandalone {
 
         public void ToggleBold()   { ToggleEffect(CFM_BOLD, CFE_BOLD); }
         public void ToggleItalic() { ToggleEffect(CFM_ITALIC, CFE_ITALIC); }
+        public void ToggleUnderline() { ToggleEffect(CFM_UNDERLINE, CFE_UNDERLINE); }
 
         private void ToggleEffect(uint acfm, uint acfe) {
             if (mblnRaw || this.ReadOnly || !this.IsHandleCreated) return;
@@ -648,7 +651,8 @@ namespace AgentDockStandalone {
         private static int ListOf(PARAFORMAT2 pf, out int aintLevel) {
             aintLevel = 0;
             if (pf.wNumbering == 0) return cFmtPara.LIST_NONE;
-            aintLevel = Math.Max(0, Math.Min(cRichFormat.CNST_MAX_LEVEL, pf.dxStartIndent / cRichFormat.CNST_LEVEL_TWIPS));
+            // A list's top level sits one step in (see cRichFormat.CNST_LIST_FIRST_STEPS).
+            aintLevel = Math.Max(0, Math.Min(cRichFormat.CNST_MAX_LEVEL, pf.dxStartIndent / cRichFormat.CNST_LEVEL_TWIPS - (cRichFormat.CNST_LIST_FIRST_STEPS - 1)));
             return pf.wNumbering == PFN_BULLET ? cFmtPara.LIST_BULLET : cFmtPara.LIST_NUMBER;
         }
 
@@ -658,7 +662,7 @@ namespace AgentDockStandalone {
             pf.dwMask = PFM_NUMBERING | PFM_STARTINDENT | PFM_OFFSET | PFM_NUMBERINGSTYLE | PFM_NUMBERINGTAB | PFM_NUMBERINGSTART;
             if (aintList != cFmtPara.LIST_NONE) {
                 pf.wNumbering      = aintList == cFmtPara.LIST_BULLET ? PFN_BULLET : PFN_ARABIC;
-                pf.dxStartIndent   = cRichFormat.CNST_LEVEL_TWIPS * aintLevel;
+                pf.dxStartIndent   = cRichFormat.CNST_LEVEL_TWIPS * (aintLevel + cRichFormat.CNST_LIST_FIRST_STEPS - 1);
                 pf.dxOffset        = cRichFormat.CNST_LEVEL_TWIPS;
                 pf.wNumberingStyle = aintList == cFmtPara.LIST_NUMBER ? PFNS_PERIOD : (short)0;
                 pf.wNumberingTab   = (short)cRichFormat.CNST_LEVEL_TWIPS;
@@ -782,6 +786,7 @@ namespace AgentDockStandalone {
                     case Keys.V: PasteClean(); return true;
                     case Keys.B: ToggleBold(); return true;
                     case Keys.I: ToggleItalic(); return true;
+                    case Keys.U: ToggleUnderline(); return true;   // Story 7096, round two
                 }
             }
             if (e.Control && e.Shift) {

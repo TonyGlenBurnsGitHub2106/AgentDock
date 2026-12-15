@@ -13,8 +13,8 @@ namespace AgentDockStandalone {
     //
     // Like Echo's notes (Stories 6958 / 6959), what you see is formatted (bold looks bold, a bullet is
     // a bullet) and what goes to the agent is markdown: **bold**, *italic*, "- " bullets, "1. " numbers,
-    // four spaces a level. The kinds kept are only those: bold, italic, bulleted and numbered lists,
-    // and list levels. Everything else a paste brings (fonts, colors, sizes, tables) is dropped.
+    // four spaces a level, and <u>underline</u> (markdown has no underline of its own; every agent reads the
+    // tag). The kinds kept are only those: bold, italic, underline, bulleted and numbered lists, and list levels. Everything else a paste brings (fonts, colors, sizes, tables) is dropped.
     //
     //   FromRtf       the rich text box's own RTF (RichEdit writes a small regular dialect) -> paragraphs
     //   ToMarkdown    paragraphs -> what the agent is sent
@@ -27,6 +27,7 @@ namespace AgentDockStandalone {
         public string Text = "";
         public bool   Bold;
         public bool   Italic;
+        public bool   Underline;   // Story 7096, round two: Ctrl+U
     }
 
     internal sealed class cFmtPara {
@@ -46,14 +47,16 @@ namespace AgentDockStandalone {
             }
         }
 
-        public void Add(string astrText, bool ablnBold, bool ablnItalic) {
+        public void Add(string astrText, bool ablnBold, bool ablnItalic) { Add(astrText, ablnBold, ablnItalic, false); }
+
+        public void Add(string astrText, bool ablnBold, bool ablnItalic, bool ablnUnderline) {
             if (String.IsNullOrEmpty(astrText)) return;
             if (Runs.Count > 0) {
                 cFmtRun last = Runs[Runs.Count - 1];
-                if (last.Bold == ablnBold && last.Italic == ablnItalic) { last.Text += astrText; return; }
+                if (last.Bold == ablnBold && last.Italic == ablnItalic && last.Underline == ablnUnderline) { last.Text += astrText; return; }
             }
             cFmtRun r = new cFmtRun();
-            r.Text = astrText; r.Bold = ablnBold; r.Italic = ablnItalic;
+            r.Text = astrText; r.Bold = ablnBold; r.Italic = ablnItalic; r.Underline = ablnUnderline;
             Runs.Add(r);
         }
     }
@@ -61,19 +64,22 @@ namespace AgentDockStandalone {
     internal static class cRichFormat {
 
         public const int CNST_LEVEL_TWIPS = 360;   // one list level in the box
+        // A list's top level sits one step in from the margin, as in every editor: the bullet at one step,
+        // its text at two. So RTF's \li for level L is (L + 2) steps.
+        public const int CNST_LIST_FIRST_STEPS = 2;
         public const int CNST_MAX_LEVEL   = 8;
 
         // ================================================================ RTF in
 
         private sealed class RtfState {
-            public bool Bold, Italic;
+            public bool Bold, Italic, Underline;
             public int  Skip;            // 0 = text counts; 1 = an ignored destination; 2 = a \pn group
             public int  UnicodeSkip = 1;
             public int  Font = -1;           // \fN in use
             public bool FontTable;           // inside {\fonttbl ...}
             public RtfState Copy() {
                 RtfState s = new RtfState();
-                s.Bold = Bold; s.Italic = Italic; s.Skip = Skip; s.UnicodeSkip = UnicodeSkip;
+                s.Bold = Bold; s.Italic = Italic; s.Underline = Underline; s.Skip = Skip; s.UnicodeSkip = UnicodeSkip;
                 s.Font = Font; s.FontTable = FontTable;
                 return s;
             }
@@ -110,13 +116,13 @@ namespace AgentDockStandalone {
 
             Action flushHex = delegate {
                 if (lstHex.Count == 0) return;
-                if (st.Skip == 0) para.Add(encNow().GetString(lstHex.ToArray()), st.Bold, st.Italic);
+                if (st.Skip == 0) para.Add(encNow().GetString(lstHex.ToArray()), st.Bold, st.Italic, st.Underline);
                 lstHex.Clear();
             };
             Action endPara = delegate {
                 flushHex();
                 para.List  = intList;
-                para.Level = intList == 0 ? 0 : Math.Max(0, Math.Min(CNST_MAX_LEVEL, (int)Math.Round(intLi / (double)CNST_LEVEL_TWIPS) - 1));
+                para.Level = intList == 0 ? 0 : Math.Max(0, Math.Min(CNST_MAX_LEVEL, (int)Math.Round(intLi / (double)CNST_LEVEL_TWIPS) - CNST_LIST_FIRST_STEPS));
                 lst.Add(para);
                 para = new cFmtPara();
             };
@@ -141,7 +147,7 @@ namespace AgentDockStandalone {
                 if (c != '\\') {
                     flushHex();
                     if (intPendingSkip > 0) { intPendingSkip--; }
-                    else if (st.Skip == 0) para.Add(c.ToString(), st.Bold, st.Italic);
+                    else if (st.Skip == 0) para.Add(c.ToString(), st.Bold, st.Italic, st.Underline);
                     blnGroupStart = false;
                     i++; continue;
                 }
@@ -165,9 +171,9 @@ namespace AgentDockStandalone {
                     if (c == '*') { blnStarDest = true; continue; }
                     if (c == '\r' || c == '\n') { if (st.Skip == 0) endPara(); continue; }
                     if (st.Skip != 0) continue;
-                    if (c == '\\' || c == '{' || c == '}') para.Add(c.ToString(), st.Bold, st.Italic);
-                    else if (c == '~') para.Add(((char)0xA0).ToString(), st.Bold, st.Italic);
-                    else if (c == '_') para.Add("-", st.Bold, st.Italic);
+                    if (c == '\\' || c == '{' || c == '}') para.Add(c.ToString(), st.Bold, st.Italic, st.Underline);
+                    else if (c == '~') para.Add(((char)0xA0).ToString(), st.Bold, st.Italic, st.Underline);
+                    else if (c == '_') para.Add("-", st.Bold, st.Italic, st.Underline);
                     blnGroupStart = false;
                     continue;
                 }
@@ -210,7 +216,9 @@ namespace AgentDockStandalone {
                     case "li":    intLi = blnHasParam ? intParam : 0; break;
                     case "b":     st.Bold   = !blnHasParam || intParam != 0; break;
                     case "i":     st.Italic = !blnHasParam || intParam != 0; break;
-                    case "plain": st.Bold = false; st.Italic = false; break;
+                    case "plain": st.Bold = false; st.Italic = false; st.Underline = false; break;
+                    case "ul":     st.Underline = !blnHasParam || intParam != 0; break;
+                    case "ulnone": st.Underline = false; break;
                     case "ansicpg":
                         try { if (blnHasParam) enc = Encoding.GetEncoding(intParam); } catch (Exception) { /* keep 1252 */ }
                         break;
@@ -219,14 +227,14 @@ namespace AgentDockStandalone {
                         if (blnHasParam) {
                             flushHex();
                             int intCode = intParam < 0 ? intParam + 65536 : intParam;
-                            if (st.Skip == 0) para.Add(((char)intCode).ToString(), st.Bold, st.Italic);
+                            if (st.Skip == 0) para.Add(((char)intCode).ToString(), st.Bold, st.Italic, st.Underline);
                             intPendingSkip = st.UnicodeSkip;
                         }
                         break;
                     default:
                         if (st.Skip != 0) break;
                         string strChar = SymbolWord(strWord);
-                        if (strChar != null) para.Add(strChar, st.Bold, st.Italic);
+                        if (strChar != null) para.Add(strChar, st.Bold, st.Italic, st.Underline);
                         break;
                 }
             }
@@ -294,12 +302,14 @@ namespace AgentDockStandalone {
             StringBuilder sb = new StringBuilder();
             foreach (cFmtRun r in alst) {
                 string strMark = r.Bold && r.Italic ? "***" : r.Bold ? "**" : r.Italic ? "*" : "";
-                if (strMark.Length == 0 || r.Text.Trim().Length == 0) { sb.Append(r.Text); continue; }
+                if ((strMark.Length == 0 && !r.Underline) || r.Text.Trim().Length == 0) { sb.Append(r.Text); continue; }
                 // Marks hug the words: "** bold **" would not read as bold.
                 int a = 0, b = r.Text.Length;
                 while (a < b && Char.IsWhiteSpace(r.Text[a])) a++;
                 while (b > a && Char.IsWhiteSpace(r.Text[b - 1])) b--;
-                sb.Append(r.Text.Substring(0, a)).Append(strMark).Append(r.Text.Substring(a, b - a))
+                string strCore = r.Text.Substring(a, b - a);
+                if (r.Underline) strCore = "<u>" + strCore + "</u>";
+                sb.Append(r.Text.Substring(0, a)).Append(strMark).Append(strCore)
                   .Append(strMark).Append(r.Text.Substring(b));
             }
             return sb.ToString();
@@ -356,20 +366,32 @@ namespace AgentDockStandalone {
                 string s = astrParts[k];
                 int intAt = 0;
                 foreach (Match m in RX_EMPH.Matches(s)) {
-                    apara.Add(s.Substring(intAt, m.Index - intAt), false, false);
-                    if (m.Groups[1].Success)      apara.Add(m.Groups[1].Value, true, true);
-                    else if (m.Groups[2].Success) apara.Add(m.Groups[2].Value, true, false);
-                    else                          apara.Add(m.Groups[3].Value, false, true);
+                    AddUnderlined(apara, s.Substring(intAt, m.Index - intAt), false, false);
+                    if (m.Groups[1].Success)      AddUnderlined(apara, m.Groups[1].Value, true, true);
+                    else if (m.Groups[2].Success) AddUnderlined(apara, m.Groups[2].Value, true, false);
+                    else                          AddUnderlined(apara, m.Groups[3].Value, false, true);
                     intAt = m.Index + m.Length;
                 }
-                apara.Add(s.Substring(intAt), false, false);
+                AddUnderlined(apara, s.Substring(intAt), false, false);
             }
+        }
+
+        private static readonly Regex RX_UNDERLINE = new Regex(@"<u>(.+?)</u>");
+
+        private static void AddUnderlined(cFmtPara apara, string astrText, bool ablnBold, bool ablnItalic) {
+            int intAt = 0;
+            foreach (Match m in RX_UNDERLINE.Matches(astrText)) {
+                apara.Add(astrText.Substring(intAt, m.Index - intAt), ablnBold, ablnItalic, false);
+                apara.Add(m.Groups[1].Value, ablnBold, ablnItalic, true);
+                intAt = m.Index + m.Length;
+            }
+            apara.Add(astrText.Substring(intAt), ablnBold, ablnItalic, false);
         }
 
         public static bool HasFormatting(List<cFmtPara> alst) {
             foreach (cFmtPara p in alst) {
                 if (p.List != cFmtPara.LIST_NONE) return true;
-                foreach (cFmtRun r in p.Runs) if (r.Bold || r.Italic) return true;
+                foreach (cFmtRun r in p.Runs) if (r.Bold || r.Italic || r.Underline) return true;
             }
             return false;
         }
@@ -396,7 +418,7 @@ namespace AgentDockStandalone {
                     for (int k = intLevel + 1; k < aintCount.Length; k++) aintCount[k] = 0;
                     if (para.List == cFmtPara.LIST_NUMBER) aintCount[intLevel]++;
                     else aintCount[intLevel] = 0;
-                    int intLi = CNST_LEVEL_TWIPS * (intLevel + 1);
+                    int intLi = CNST_LEVEL_TWIPS * (intLevel + CNST_LIST_FIRST_STEPS);
                     if (para.List == cFmtPara.LIST_BULLET) {
                         sb.Append(@"\pard{\pntext\f1\'B7\tab}{\*\pn\pnlvlblt\pnf1\pnindent360{\pntxtb\'B7}}\fi-360\li").Append(intLi).Append(' ');
                     } else {
@@ -407,10 +429,10 @@ namespace AgentDockStandalone {
                 }
                 intPrevList = para.List; intPrevLevel = intLevel;
                 foreach (cFmtRun r in para.Runs) {
-                    sb.Append(r.Bold ? @"\b " : @"\b0 ").Append(r.Italic ? @"\i " : @"\i0 ");
+                    sb.Append(r.Bold ? @"\b " : @"\b0 ").Append(r.Italic ? @"\i " : @"\i0 ").Append(r.Underline ? @"\ul " : @"\ulnone ");
                     sb.Append(RtfEscape(r.Text));
                 }
-                sb.Append(@"\b0\i0");
+                sb.Append(@"\b0\i0\ulnone");
                 if (p < alst.Count - 1) sb.Append(@"\par").Append("\r\n");
             }
             sb.Append('}');
@@ -468,6 +490,7 @@ namespace AgentDockStandalone {
                 strText = RX_URL.Replace(strText, "<a href=\"$1\">$1</a>");
                 // Runs of spaces stay as typed.
                 strText = strText.Replace("  ", "&nbsp; ");
+                if (r.Underline) strText = "<u>" + strText + "</u>";
                 if (r.Italic) strText = "<i>" + strText + "</i>";
                 if (r.Bold)   strText = "<b>" + strText + "</b>";
                 sb.Append(strText);
@@ -499,7 +522,7 @@ namespace AgentDockStandalone {
         // Whether a copy's HTML holds anything this box keeps (else the plain text is pasted).
         public static bool HtmlHasFormatting(string astrHtml) {
             if (String.IsNullOrEmpty(astrHtml)) return false;
-            return Regex.IsMatch(astrHtml, @"<(b|strong|i|em|ul|ol|li|h[1-6])[\s>]|font-weight:\s*(bold|[6-9]00)|font-style:\s*italic|mso-list:",
+            return Regex.IsMatch(astrHtml, @"<(b|strong|i|em|u|ins|ul|ol|li|h[1-6])[\s>]|font-weight:\s*(bold|[6-9]00)|font-style:\s*italic|text-decoration[^;""']*underline|mso-list:",
                 RegexOptions.IgnoreCase);
         }
 
@@ -522,7 +545,7 @@ namespace AgentDockStandalone {
 
         private sealed class HtmlTag {
             public string Name;
-            public bool   Bold, Italic;
+            public bool   Bold, Italic, Underline;
         }
 
         // Paragraphs from a copy's HTML: lists (real ones, and Word's own paragraph lists), bold,
@@ -541,6 +564,7 @@ namespace AgentDockStandalone {
 
             Func<bool> isBold   = delegate { foreach (HtmlTag t in stkTags) if (t.Bold) return true; return false; };
             Func<bool> isItalic = delegate { foreach (HtmlTag t in stkTags) if (t.Italic) return true; return false; };
+            Func<bool> isUnder  = delegate { foreach (HtmlTag t in stkTags) if (t.Underline) return true; return false; };
             Action<bool> endBlock = delegate(bool ablnGap) {
                 // Trim the paragraph's edges and collapse its spaces; empty paragraphs are not kept,
                 // except one blank line between two prose paragraphs.
@@ -649,6 +673,7 @@ namespace AgentDockStandalone {
                     if (Regex.IsMatch(strStyle, @"font-weight:\s*(bold|[6-9]00)")) tag.Bold = true;
                     if (Regex.IsMatch(strStyle, @"font-weight:\s*(normal|[1-4]00)")) tag.Bold = false;
                     if (Regex.IsMatch(strStyle, @"font-style:\s*italic")) tag.Italic = true;
+                    tag.Underline = strName == "u" || strName == "ins" || Regex.IsMatch(strStyle, @"text-decoration[^;]*underline");
                     stkTags.Add(tag);
                     continue;
                 }
@@ -659,7 +684,7 @@ namespace AgentDockStandalone {
                 strText = strText.Replace((char)0xA0, ' ');
                 if (para.Runs.Count == 0 || para.PlainText.EndsWith(" ")) strText = strText.TrimStart(' ');
                 if (strText.Length == 0) continue;
-                para.Add(strText, isBold(), isItalic());
+                para.Add(strText, isBold(), isItalic(), isUnder() && strHref == null);
                 if (sbLinkText != null) sbLinkText.Append(strText);
             }
             endBlock(false);

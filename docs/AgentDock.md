@@ -105,7 +105,7 @@ than 1.0.27 cannot take part, so update those once from the menu.
 | Spawn 1 / 2 / 3 / 4 Panes | | Brings the number of panes **up to** that many. Terminals already open on the desktop are taken in first, then new panes are started for the rest. |
 | Spawn Additional Pane | Ctrl+N | Always adds one new pane, however many there are. |
 | Spawn Additional Admin Pane | Ctrl+Shift+N | One new pane running as administrator. If the dock is not running as administrator, it offers to restart as administrator first. See **Admin panes** below. |
-| Spawn Unparented Pane | Ctrl+U | Starts one more terminal the same way as a pane (same agent, same folder) but leaves it on the desktop. |
+| Spawn Unparented Pane | Ctrl+U | Starts one more terminal the same way as a pane (same agent, same folder) but leaves it on the desktop. While you write in a compose box, Ctrl+U underlines instead. |
 | Absorb All Running Terminals | Ctrl+Shift+A | Pulls every open Windows Terminal window into the dock. |
 | Unparent Active Pane | Ctrl+Shift+U | Sends the pane you last clicked out to the desktop, still running. The rest re-tile. |
 | Close Active Pane | | Closes the pane you last clicked, after asking. A pane the dock started ends its session. A terminal the dock took in goes back to the desktop, still running. |
@@ -125,7 +125,6 @@ there instead.
 - **Conversation Panes**: see **Conversation panes** below.
 - **Single Conversation**: see **Single conversation** below.
 - **Check Spelling**: see **The compose box** below.
-- **Formatting Bar**: see **The compose box** below.
 - **Hide Working Notes**, **Palette**, **Compose Box Theme**, **Bubble Style**, **Pane Theme**: see **The compose box** below.
 
 ### Help
@@ -152,20 +151,25 @@ Ctrl+C, Ctrl+V, Ctrl+Z. The usual keys move and select: Ctrl+Left / Right by wor
 Ctrl+Home / End, and with Shift each of them selects (Ctrl+Shift+Left selects a word, Ctrl+Shift+End
 to the end).
 
-- **Formatting**, as in Echo's notes. The bar over the text has **B** (bold), **I** (italic), bullets,
-  **1.** (a numbered list), outdent, indent and **</>**. What you see is formatted: bold looks bold, a
-  bullet is a bullet. The agent is sent the same thing as markdown (**bold**, *italic*, "- " bullets,
-  "1. " numbers, four spaces a level), which every agent reads. The keys work with or without the bar:
-  **Ctrl+B**, **Ctrl+I**, **Ctrl+Shift+8** (bullets), **Ctrl+Shift+7** (numbers), and on a list line
-  **Tab** / **Shift+Tab** to indent or outdent. **Shift+Enter** starts a new line, and a new list item
-  in a list; Shift+Enter on an empty item ends the list. Indent on a plain line makes it a bullet.
-  **</>** shows the marks themselves, the text exactly as it is sent, for a fix by hand; press it again
-  to go back. Hide the bar with **Settings -> Formatting Bar**.
+- **Formatting**, as in Echo's notes. The formatting bar starts hidden: the small faint **A** in the text's
+  lower right corner shows it under the text, and hides it again (as in Leonardo's notes). The bar has **B**
+  (bold), **I** (italic), **U** (underline), bullets, **1.** (a numbered list), outdent, indent and **</>**.
+  What you see is formatted: bold looks bold, a bullet is a bullet, and a list sits one step in from the
+  margin, as in every editor. The agent is sent the same thing as markdown (**bold**, *italic*, "- "
+  bullets, "1. " numbers, four spaces a level, and <u>underline</u>, since markdown has no underline of its
+  own), which every agent reads. The keys work with the bar shown or hidden: **Ctrl+B**, **Ctrl+I**,
+  **Ctrl+U**, **Ctrl+Shift+8** (bullets), **Ctrl+Shift+7** (numbers), and on a list line **Tab** / **Shift+Tab**
+  to indent or outdent. (While you write in a compose box, Ctrl+U underlines; Agents -> Spawn Unparented Pane
+  is still on the menu.) **Shift+Enter** starts a new line, and a new list item in a list; Shift+Enter on an
+  empty item ends the list. Indent on a plain line makes it a bullet. **</>** shows the marks themselves,
+  the text exactly as it is sent, for a fix by hand; press it again to go back.
+  - **In the conversation above**, your prompts show as you wrote them: bold, italic, underline and lists,
+    not the marks.
   - **Copy** (the button, Ctrl+C or the right-click menu) takes the formatting along: paste into
-    Outlook, Teams, Gmail or Word and it arrives bold, italic and in lists. Pasted into Notepad or a
-    terminal it is the markdown text.
-  - **Paste** keeps bold, italic and lists from a web page, Outlook, Teams or Word, and nothing else
-    (no fonts, colors, sizes or pictures). Plain text comes in plain.
+    Outlook, Teams, Gmail or Word and it arrives bold, italic, underlined and in lists. Pasted into
+    Notepad or a terminal it is the markdown text.
+  - **Paste** keeps bold, italic, underline and lists from a web page, Outlook, Teams or Word, and nothing
+    else (no fonts, colors, sizes or pictures). Plain text comes in plain.
   - **Up** brings back a prompt with its formatting. A prompt that would not come back exactly as
     it was sent (a code block, "* " bullets) comes back as plain text, so it is never changed by
     being shown.

@@ -31,6 +31,8 @@ namespace AgentDockStandalone {
             public string        Quote;         // the snippet shown, or null
             public bool          QuoteFromAnswer;
             public Rectangle     QuoteBox;      // in content coordinates
+            // Story 7096, round two: a prompt with formatting, laid out to draw formatted (null = plain text).
+            public cRichLayout.Laid Rich;
         }
 
         private readonly Font mfntQuote     = new Font("Segoe UI", 8.5F);
@@ -340,7 +342,15 @@ namespace AgentDockStandalone {
                     b.QuoteFromAnswer = blnQA;
                 }
                 Padding pad = Insets(entry.IsAnswer);
-                Size szText = TextRenderer.MeasureText(b.Shown, this.Font,
+                // Story 7096, round two: your prompt shows its bold, italic, underline and lists, as you wrote them.
+                if (!entry.IsAnswer) {
+                    List<cFmtPara> lstRich = cRichLayout.ParasFor(b.Shown);
+                    if (lstRich != null) {
+                        using (Graphics gMeasure = this.CreateGraphics())
+                            b.Rich = cRichLayout.Layout(gMeasure, lstRich, this.Font, Math.Max(20, intMaxBubble - pad.Horizontal));
+                    }
+                }
+                Size szText = b.Rich != null ? b.Rich.Size : TextRenderer.MeasureText(b.Shown, this.Font,
                     new Size(Math.Max(20, intMaxBubble - pad.Horizontal), Int32.MaxValue), flags);
                 int w = blnFull ? intMaxBubble : Math.Max(60, Math.Min(intMaxBubble, szText.Width + pad.Horizontal));
                 if (mStyle.HeaderBand) w = Math.Max(w, TextRenderer.MeasureText("Agent", mfntCaption).Width + 2 * mStyle.Pad + 8);
@@ -484,7 +494,8 @@ namespace AgentDockStandalone {
                 Padding pad = Insets(blnAnswer);
                 Rectangle rcText = new Rectangle(rc.X + pad.Left, rc.Y + pad.Top,
                     Math.Max(1, rc.Width - pad.Horizontal), Math.Max(1, rc.Height - pad.Vertical));
-                TextRenderer.DrawText(g, b.Shown, this.Font, rcText, clrText, TextFlags());
+                if (b.Rich != null) cRichLayout.Draw(g, b.Rich, this.Font, rcText.Location, clrText);   // Story 7096
+                else TextRenderer.DrawText(g, b.Shown, this.Font, rcText, clrText, TextFlags());
             }
             if (mblnWorking) PaintWorking(g, mintContentEnd + intDy);
             else if (mstrAsking != null) PaintAsking(g, mintContentEnd + intDy);
