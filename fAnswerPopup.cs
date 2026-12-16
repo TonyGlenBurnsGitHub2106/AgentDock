@@ -24,7 +24,7 @@ namespace AgentDockStandalone {
     // paper, ink, rule, accent) whatever the Windows colors are, with a heading of what it holds,
     // and every font a step larger than the dock's own.
     //
-    // Formatted text in the edit box too (Tony, 2026-12-16: the popup "needs to display and resend
+    // Formatted text in the edit box too (asked for 2026-12-16: the popup "needs to display and resend
     // bullets as bullets, not dashes, and bold showing bold ... the modal needs to behave just as the
     // compose box and view does"): the text box is the compose box's own editor (cSpellTextBox, with
     // its formatting bar behind the "A" and spell check), loaded with SetMarkdown, and Resend sends
