@@ -432,11 +432,15 @@ closes). Open several if you like.
   tables, code blocks and quotes are drawn as such, in a column that is easy to read. Links open
   in your web browser. Select text with the mouse, and right-click for Copy and Select All.
 - **Smaller** and **Larger**, at the bottom left, change the text size. The dock remembers it.
-- **Edit Text** shows the plain text, to select, change or resend it. **Formatted** goes back and
-  draws your changes. A prompt of yours opens as plain text, since you usually open it to change it.
-- **Resend** sends the text as it is now, with your changes, to that pane as a new prompt, and the
-  window closes.
-- **Copy** copies what you selected, or the whole text when nothing is selected. **Close** or
+- **Edit Text** shows the text in the same editor as the compose box, to select, change or resend
+  it: bullets show as bullets, bold as bold, and the small **A** in the lower right corner shows the
+  formatting tools (Bold, Italic, Underline, lists). **Formatted** goes back and draws your changes.
+  A prompt of yours opens in the editor, since you usually open it to change it. A text with things
+  the editor cannot hold (a code block, a table) opens as plain text, so opening it never changes it.
+- **Resend** sends the text as it is now, with your changes and formatting, to that pane as a new
+  prompt, exactly as Send in the compose box would, and the window closes.
+- **Copy** copies what you selected, or the whole text when nothing is selected. In the editor it
+  copies formatted, so it pastes formatted into mail or a document. **Close** or
   Escape closes the window (Escape asks first if you changed the text).
 
 ---

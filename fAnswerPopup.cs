@@ -11,8 +11,8 @@ namespace AgentDockStandalone {
     // Formatted (Story 6912, the ask: "a modal popup of the answer that is well-formatted for long
     // answers"): an answer opens drawn as a document -- headings, lists, tables, code -- by
     // cMarkdownHtml in a WebBrowser, in a reading column, with Smaller / Larger for the text size
-    // (remembered). Edit Text switches to the plain Windows text box you can click into, select,
-    // edit and copy, as before; Formatted switches back and draws your edits. A prompt opened from
+    // (remembered). Edit Text switches to the editor you can click into, select, edit and copy
+    // (see below); Formatted switches back and draws your edits. A prompt opened from
     // Run conversation opens as text, since it is usually opened to be changed and resent.
     //
     // Copy puts the selection on the clipboard, or the whole text (with any edits) when nothing is
@@ -23,6 +23,13 @@ namespace AgentDockStandalone {
     // larger font by default"): the window wears Leonardo's sepia sheet (the Record View's palette:
     // paper, ink, rule, accent) whatever the Windows colors are, with a heading of what it holds,
     // and every font a step larger than the dock's own.
+    //
+    // Formatted text in the edit box too (Tony, 2026-12-16: the popup "needs to display and resend
+    // bullets as bullets, not dashes, and bold showing bold ... the modal needs to behave just as the
+    // compose box and view does"): the text box is the compose box's own editor (cSpellTextBox, with
+    // its formatting bar behind the "A" and spell check), loaded with SetMarkdown, and Resend sends
+    // its Markdown, exactly what Send in the compose box sends. A text whose marks would not come
+    // back the same (a code block, a table) loads as plain text, so nothing is ever changed by opening it.
     internal sealed class fAnswerPopup : Form {
 
         private const int CNST_BASE_TEXT_PX = 19;   // the page's text size at 100% and 96 dpi (was 16, Story 7034)
@@ -37,7 +44,11 @@ namespace AgentDockStandalone {
         private static readonly Color CLR_BAND   = ColorTranslator.FromHtml("#F3EAD6");
         private static readonly Color CLR_HOVER  = ColorTranslator.FromHtml("#EFE4C8");
 
-        private readonly TextBox    txtAnswer   = new TextBox();
+        private readonly cSpellTextBox txtAnswer = new cSpellTextBox();
+        private readonly cFormatBar    barFormat;
+        private readonly cFormatToggle togFormat = new cFormatToggle();
+        private readonly Panel         pnlEdit   = new Panel();
+        private readonly string        mstrText;   // the markdown the window was opened with
         private readonly WebBrowser wbView      = new WebBrowser();
         private readonly Button     btnCopy     = new Button();
         private readonly Button     btnClose    = new Button();
@@ -77,26 +88,33 @@ namespace AgentDockStandalone {
             mintTextSize  = cDockSettings.PopupTextSize;
             mblnFormatted = astrKind == "Answer";
 
+            mstrText = (astrAnswer ?? "").Replace("\r\n", "\n").Replace('\r', '\n');
+            cComposeTheme thmSepia = cComposeTheme.Named("Sepia");
+
+            // The text goes in once the box has a window (OnShown): SetMarkdown formats only then.
             txtAnswer.Multiline     = true;
-            txtAnswer.AcceptsReturn = true;
             txtAnswer.AcceptsTab    = true;
             txtAnswer.WordWrap      = true;
-            txtAnswer.ScrollBars    = ScrollBars.Vertical;
+            txtAnswer.ScrollBars    = RichTextBoxScrollBars.Vertical;
             txtAnswer.Dock          = DockStyle.Fill;
-            txtAnswer.Font          = new Font("Consolas", 12F);
+            txtAnswer.Font          = new Font("Segoe UI", 12F);
             txtAnswer.BackColor     = CLR_FIELD;
             txtAnswer.ForeColor     = CLR_INK;
             txtAnswer.BorderStyle   = BorderStyle.None;
-            txtAnswer.MaxLength     = 0;
-            txtAnswer.Text          = (astrAnswer ?? "").Replace("\r\n", "\n").Replace('\r', '\n').Replace("\n", "\r\n");
+            txtAnswer.MenuTheme     = thmSepia;
             txtAnswer.TextChanged  += delegate { mblnEdited = true; };
-            txtAnswer.KeyDown      += delegate(object s, KeyEventArgs e) {
-                // A multi-line TextBox ignores Ctrl+A on its own.
-                if (e.KeyCode == Keys.A && e.Control && !e.Shift && !e.Alt) {
-                    e.SuppressKeyPress = true;
-                    txtAnswer.SelectAll();
-                }
-            };
+
+            // The compose box's formatting bar, hidden until the small "A" in the lower right shows it.
+            barFormat = new cFormatBar(txtAnswer);
+            barFormat.ApplyTheme(thmSepia);
+            togFormat.ApplyTheme(thmSepia);
+            togFormat.Toggled += delegate { ShowFormatBar(!barFormat.Visible); };
+            pnlEdit.Dock = DockStyle.Fill;
+            pnlEdit.BackColor = CLR_FIELD;
+            pnlEdit.Controls.Add(txtAnswer);
+            pnlEdit.Controls.Add(barFormat);
+            pnlEdit.Controls.Add(togFormat);
+            pnlEdit.Resize += delegate { PlaceFormatToggle(); };
 
             wbView.Dock                           = DockStyle.Fill;
             wbView.AllowWebBrowserDrop            = false;
@@ -182,7 +200,7 @@ namespace AgentDockStandalone {
             pnlText.BackColor = CLR_PAPER;
             pnlText.Padding   = new Padding(this.Font.Height / 2);
             pnlText.Controls.Add(wbView);
-            pnlText.Controls.Add(txtAnswer);
+            pnlText.Controls.Add(pnlEdit);
 
             this.Controls.Add(pnlText);
             this.Controls.Add(lblHead);
@@ -216,9 +234,30 @@ namespace AgentDockStandalone {
 
         protected override void OnShown(EventArgs e) {
             base.OnShown(e);
+            txtAnswer.SetMarkdown(mstrText);
             SetFormatted(mblnFormatted);
+            PlaceFormatToggle();
             mblnEdited = false;
         }
+
+        private void ShowFormatBar(bool ablnOn) {
+            barFormat.Visible = ablnOn;
+            togFormat.On = ablnOn;
+            PlaceFormatToggle();
+            txtAnswer.Focus();
+        }
+
+        // The "A" sits in the lower right corner, left of the scroll bar, as in the compose box.
+        private void PlaceFormatToggle() {
+            int x = pnlEdit.ClientSize.Width - togFormat.Width - SystemInformation.VerticalScrollBarWidth - 4;
+            int y = pnlEdit.ClientSize.Height - togFormat.Height - 3;
+            togFormat.Location = new Point(Math.Max(0, x), Math.Max(0, y));
+            barFormat.RightReserve = togFormat.Width + SystemInformation.VerticalScrollBarWidth + 8;
+            togFormat.BringToFront();
+        }
+
+        // The text as the agent reads it: the marks for bold, lists and so on.
+        private string MarkdownText() { return txtAnswer.Markdown; }
 
         // Formatted: the page. Not formatted: the text box. Switching to the page draws the text
         // as it is now, edits included.
@@ -233,10 +272,10 @@ namespace AgentDockStandalone {
             if (ablnFormatted) {
                 Render();
                 wbView.Visible    = true;
-                txtAnswer.Visible = false;
+                pnlEdit.Visible   = false;
                 wbView.Focus();
             } else {
-                txtAnswer.Visible = true;
+                pnlEdit.Visible   = true;
                 wbView.Visible    = false;
                 txtAnswer.SelectionStart  = 0;
                 txtAnswer.SelectionLength = 0;
@@ -246,7 +285,7 @@ namespace AgentDockStandalone {
 
         private void Render() {
             mintRenders++;
-            wbView.DocumentText = cMarkdownHtml.Page(txtAnswer.Text, CLR_PAPER, CLR_INK, CLR_ACCENT);
+            wbView.DocumentText = cMarkdownHtml.Page(MarkdownText(), CLR_PAPER, CLR_INK, CLR_ACCENT);
         }
 
         private void OnDocumentCompleted(object sender, WebBrowserDocumentCompletedEventArgs e) {
@@ -371,7 +410,7 @@ namespace AgentDockStandalone {
 
         private void ResendText() {
             if (mfncResend == null) return;
-            string strText = txtAnswer.Text.Trim();
+            string strText = MarkdownText().Trim();   // as the compose box's Send: the marks go too
             if (strText.Length == 0) { lblStatus.Text = "Nothing to send."; return; }
             string strProblem = mfncResend(strText);
             if (strProblem != null) { lblStatus.Text = "Not sent: " + strProblem; return; }
@@ -382,9 +421,18 @@ namespace AgentDockStandalone {
         // The selection when there is one, else the whole text.
         private void CopyAll() {
             try {
-                string strText = mblnFormatted ? PageSelection() : txtAnswer.SelectedText;
+                // The edit box copies as the compose box does: formatted, so it pastes formatted.
+                if (!mblnFormatted) {
+                    if (txtAnswer.TextLength == 0) return;
+                    bool blnSel = txtAnswer.SelectionLength > 0;
+                    if (txtAnswer.CopyRich(true) == null) lblStatus.Text = "Not copied: the clipboard is busy. Try again.";
+                    else lblStatus.Text = blnSel ? "Copied the selection." : "Copied the whole text.";
+                    txtAnswer.Focus();
+                    return;
+                }
+                string strText = PageSelection();
                 bool blnAll = String.IsNullOrEmpty(strText);
-                if (blnAll) strText = txtAnswer.Text;
+                if (blnAll) strText = MarkdownText();
                 if (strText.Length == 0) return;
                 Clipboard.SetText(strText);
                 lblStatus.Text = blnAll ? "Copied the whole text." : "Copied the selection.";

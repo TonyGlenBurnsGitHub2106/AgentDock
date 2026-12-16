@@ -496,6 +496,17 @@ namespace AgentDockStandalone {
             mblnInternal = true;
             try {
                 this.Rtf = cRichFormat.ToRtf(alst, this.Font.Name, this.Font.SizeInPoints, false);
+                // The last paragraph has no paragraph mark of its own, so RichEdit drew a numbered one
+                // as "3) three", out of the list: give it its own format, as InsertParas does.
+                cFmtPara last = alst.Count > 0 ? alst[alst.Count - 1] : null;
+                if (last != null && last.List != cFmtPara.LIST_NONE) {
+                    mintQuiet++;
+                    try {
+                        base.Select(this.TextLength, 0);
+                        SetParaFormatHere(last.List, last.Level, NumberOfLast(alst));
+                        base.Select(0, 0);
+                    } finally { mintQuiet--; }
+                }
                 NormalizeLook();
             } finally { mblnInternal = false; }
             RaiseFormatChanged();
@@ -657,7 +668,23 @@ namespace AgentDockStandalone {
         }
 
         // Sets the list kind and level of the paragraph(s) the selection is in now.
-        private void SetParaFormatHere(int aintList, int aintLevel) {
+        private void SetParaFormatHere(int aintList, int aintLevel) { SetParaFormatHere(aintList, aintLevel, 1); }
+
+        // The number the last paragraph of a list shows, counted as cRichFormat.ToRtf counts.
+        private static int NumberOfLast(List<cFmtPara> alst) {
+            int[] aintCount = new int[cRichFormat.CNST_MAX_LEVEL + 2];
+            int intN = 1;
+            foreach (cFmtPara para in alst) {
+                if (para.List == cFmtPara.LIST_NONE) { Array.Clear(aintCount, 0, aintCount.Length); continue; }
+                int intLevel = Math.Max(0, Math.Min(cRichFormat.CNST_MAX_LEVEL, para.Level));
+                for (int k = intLevel + 1; k < aintCount.Length; k++) aintCount[k] = 0;
+                if (para.List == cFmtPara.LIST_NUMBER) aintCount[intLevel]++; else aintCount[intLevel] = 0;
+                intN = Math.Max(1, aintCount[intLevel]);
+            }
+            return intN;
+        }
+
+        private void SetParaFormatHere(int aintList, int aintLevel, int aintStart) {
             PARAFORMAT2 pf = NewParaFormat();
             pf.dwMask = PFM_NUMBERING | PFM_STARTINDENT | PFM_OFFSET | PFM_NUMBERINGSTYLE | PFM_NUMBERINGTAB | PFM_NUMBERINGSTART;
             if (aintList != cFmtPara.LIST_NONE) {
@@ -666,7 +693,7 @@ namespace AgentDockStandalone {
                 pf.dxOffset        = cRichFormat.CNST_LEVEL_TWIPS;
                 pf.wNumberingStyle = aintList == cFmtPara.LIST_NUMBER ? PFNS_PERIOD : (short)0;
                 pf.wNumberingTab   = (short)cRichFormat.CNST_LEVEL_TWIPS;
-                pf.wNumberingStart = 1;
+                pf.wNumberingStart = (short)Math.Max(1, aintStart);
             }
             SendParaFormat(this.Handle, EM_SETPARAFORMAT, IntPtr.Zero, ref pf);
         }
