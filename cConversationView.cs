@@ -343,8 +343,10 @@ namespace AgentDockStandalone {
                 }
                 Padding pad = Insets(entry.IsAnswer);
                 // Story 7096, round two: your prompt shows its bold, italic, underline and lists, as you wrote them.
-                if (!entry.IsAnswer) {
-                    List<cFmtPara> lstRich = cRichLayout.ParasFor(b.Shown);
+                // Story 7106: and the agent's answers too, drawn as the Popup draws them (bullets, not "- ").
+                // A question's answer line (the check mark) stays as it is.
+                if (entry.Answer == null || !b.Shown.StartsWith(CNST_CHECK, StringComparison.Ordinal)) {
+                    List<cFmtPara> lstRich = cRichLayout.DisplayParasFor(b.Shown);
                     if (lstRich != null) {
                         using (Graphics gMeasure = this.CreateGraphics())
                             b.Rich = cRichLayout.Layout(gMeasure, lstRich, this.Font, Math.Max(20, intMaxBubble - pad.Horizontal));

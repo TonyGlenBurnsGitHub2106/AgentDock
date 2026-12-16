@@ -164,7 +164,10 @@ to the end).
   empty item ends the list. Indent on a plain line makes it a bullet. **</>** shows the marks themselves,
   the text exactly as it is sent, for a fix by hand; press it again to go back.
   - **In the conversation above**, your prompts show as you wrote them: bold, italic, underline and lists,
-    not the marks.
+    not the marks. **The agent's answers show the same way**, as the Popup draws them: headings in
+    bold, bullets and numbered lists at any depth, bold and italic, code without its backticks, links as
+    their words, quotes in italic, table rows as their cells. A long answer is still cut short in its
+    bubble; right-click it and choose Popup to read all of it.
   - **Copy** (the button, Ctrl+C or the right-click menu) takes the formatting along: paste into
     Outlook, Teams, Gmail or Word and it arrives bold, italic, underlined and in lists. Pasted into
     Notepad or a terminal it is the markdown text.

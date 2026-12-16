@@ -37,6 +37,7 @@ namespace AgentDockStandalone {
 
         public int List;                          // LIST_*
         public int Level;                         // 0 = top; lists only
+        public int Number;                        // Story 7106: the number written ("3."), 0 = count them; display only
         public List<cFmtRun> Runs = new List<cFmtRun>();
 
         public string PlainText {
@@ -340,6 +341,97 @@ namespace AgentDockStandalone {
                 lst.Add(para);
             }
             return ToMarkdown(lst) == strText ? lst : null;
+        }
+
+        // ================================================================ markdown to look at (Story 7106)
+
+        private static readonly Regex RX_DISP_LIST    = new Regex(@"^( *)([-*+]|\d+[.)]) +(.*)$");
+        private static readonly Regex RX_DISP_HEADING = new Regex(@"^ {0,3}#{1,6} +(.*?)( +#+)? *$");
+        private static readonly Regex RX_DISP_RULE    = new Regex(@"^ {0,3}([-*_])( *\1){2,} *$");
+        private static readonly Regex RX_DISP_TABLE_SEP = new Regex(@"^ *\|? *:?-{2,}:? *(\| *:?-{2,}:? *)*\|? *$");
+        private static readonly Regex RX_DISP_LINK    = new Regex(@"\[([^\]]+)\]\(([^)\s]+)\)");
+
+        // Any markdown, laid out the way the Popup draws it, for LOOKING at only (a bubble in the
+        // conversation): headings in bold, bullets ("-", "*" or "+") and numbers ("1." or "1)") at any
+        // indent, bold and italic, `code` without its backticks, [links](...) as their words, quotes
+        // in italic, table rows as their cells, code blocks line for line with their indent. Never
+        // used to load an editor: it does not give back the same text (FromMarkdown does that).
+        public static List<cFmtPara> ForDisplay(string astrText) {
+            List<cFmtPara> lst = new List<cFmtPara>();
+            List<int> lstIndents = new List<int>();   // the indent of each open list level
+            bool blnCode = false;
+            foreach (string strRaw in Normalize(astrText).Split('\n')) {
+                string strLine = strRaw.TrimEnd();
+                string strTrim = strLine.TrimStart();
+                if (strTrim.StartsWith("```", StringComparison.Ordinal) || strTrim.StartsWith("~~~", StringComparison.Ordinal)) {
+                    blnCode = !blnCode;
+                    continue;
+                }
+                cFmtPara para = new cFmtPara();
+                if (blnCode) {
+                    // A code line keeps its indent (no-break spaces, so the layout does not drop them).
+                    int n = strLine.Length - strTrim.Length;
+                    para.Add(new string((char)0xA0, n) + strTrim, false, false);
+                    lst.Add(para);
+                    continue;
+                }
+                if (strTrim.Length == 0) { lstIndents.Clear(); lst.Add(para); continue; }
+                Match m;
+                if ((m = RX_DISP_HEADING.Match(strLine)).Success) {
+                    lstIndents.Clear();
+                    AddDisplayInline(para, m.Groups[1].Value, true, false);
+                } else if (RX_DISP_RULE.IsMatch(strLine)) {
+                    lstIndents.Clear();
+                    para.Add(new string((char)0x2500, 24), false, false);
+                } else if ((m = RX_DISP_LIST.Match(strLine)).Success) {
+                    int intIndent = m.Groups[1].Length;
+                    while (lstIndents.Count > 0 && lstIndents[lstIndents.Count - 1] > intIndent) lstIndents.RemoveAt(lstIndents.Count - 1);
+                    if (lstIndents.Count == 0 || lstIndents[lstIndents.Count - 1] < intIndent) lstIndents.Add(intIndent);
+                    string strMark = m.Groups[2].Value;
+                    bool blnNumber = Char.IsDigit(strMark[0]);
+                    para.List  = blnNumber ? cFmtPara.LIST_NUMBER : cFmtPara.LIST_BULLET;
+                    para.Level = Math.Min(CNST_MAX_LEVEL, lstIndents.Count - 1);
+                    if (blnNumber) {
+                        int intN;
+                        if (Int32.TryParse(strMark.Substring(0, strMark.Length - 1), out intN)) para.Number = intN;
+                    }
+                    AddDisplayInline(para, m.Groups[3].Value, false, false);
+                } else if (strTrim.StartsWith(">", StringComparison.Ordinal)) {
+                    lstIndents.Clear();
+                    AddDisplayInline(para, strTrim.TrimStart('>', ' '), false, true);
+                } else if (strTrim.StartsWith("|", StringComparison.Ordinal)) {
+                    lstIndents.Clear();
+                    if (RX_DISP_TABLE_SEP.IsMatch(strTrim)) continue;
+                    string[] astrCells = strTrim.Trim('|').Split('|');
+                    for (int k = 0; k < astrCells.Length; k++) astrCells[k] = astrCells[k].Trim();
+                    AddDisplayInline(para, String.Join("   " + (char)0x2502 + "   ", astrCells), false, false);
+                } else {
+                    // A line under a list item, indented, continues it; anything else ends the list.
+                    if (strLine.Length - strTrim.Length == 0) lstIndents.Clear();
+                    AddDisplayInline(para, strTrim, false, false);
+                }
+                lst.Add(para);
+            }
+            return lst;
+        }
+
+        private static void AddDisplayInline(cFmtPara apara, string astrText, bool ablnBold, bool ablnItalic) {
+            string s = RX_DISP_LINK.Replace(astrText ?? "", "$1");
+            if (!ablnBold && !ablnItalic) { AddInlineNoTicks(apara, s); return; }
+            // A heading or a quote: the whole line bold (or italic), marks inside it taken off.
+            cFmtPara tmp = new cFmtPara();
+            AddInlineNoTicks(tmp, s);
+            foreach (cFmtRun r in tmp.Runs) apara.Add(r.Text, r.Bold || ablnBold, r.Italic || ablnItalic, r.Underline);
+        }
+
+        // As AddInline, but the backticks around `code` are left out (the Popup shows code without them).
+        private static void AddInlineNoTicks(cFmtPara apara, string astrText) {
+            string[] astrParts = astrText.Split('`');
+            if (astrParts.Length % 2 == 0) { AddInline(apara, astrText); return; }   // an odd tick: as written
+            for (int k = 0; k < astrParts.Length; k++) {
+                if (k % 2 == 1) { apara.Add(astrParts[k], false, false); continue; }
+                AddInline(apara, astrParts[k]);
+            }
         }
 
         // Every line as it is, no formatting: what a prompt that cannot be shown formatted becomes.

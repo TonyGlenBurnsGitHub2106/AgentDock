@@ -68,7 +68,10 @@ namespace AgentDockStandalone {
                     int intLevel = Math.Max(0, Math.Min(cRichFormat.CNST_MAX_LEVEL, para.Level));
                     for (int k = intLevel + 1; k < aintCount.Length; k++) aintCount[k] = 0;
                     string strMark;
-                    if (para.List == cFmtPara.LIST_NUMBER) { aintCount[intLevel]++; strMark = aintCount[intLevel] + "."; }
+                    if (para.List == cFmtPara.LIST_NUMBER) {
+                        aintCount[intLevel] = para.Number > 0 ? para.Number : aintCount[intLevel] + 1;   // Story 7106: the number written
+                        strMark = aintCount[intLevel] + ".";
+                    }
                     else { aintCount[intLevel] = 0; strMark = BULLET; }
                     intLeft = intStep * (intLevel + cRichFormat.CNST_LIST_FIRST_STEPS);
                     Piece mk = new Piece();
@@ -144,6 +147,19 @@ namespace AgentDockStandalone {
                 && astrText.IndexOf("- ", StringComparison.Ordinal) < 0 && astrText.IndexOf(". ", StringComparison.Ordinal) < 0)) return null;
             List<cFmtPara> lst = cRichFormat.FromMarkdown(astrText);
             return lst != null && cRichFormat.HasFormatting(lst) ? lst : null;
+        }
+
+        // Story 7106 (asked for: "if popup would show a bullet, then I should see a bullet in the bubble"): any
+        // message, the agent's answers included, drawn the way the Popup draws it: read as markdown for
+        // display (ForDisplay), never ParasFor, which takes a line it does not know ("## x", "  - y") as
+        // plain text and so lets marks through. Null when there is nothing to format: the view then draws
+        // the plain text, as it always has.
+        public static List<cFmtPara> DisplayParasFor(string astrText) {
+            if (String.IsNullOrEmpty(astrText)) return null;
+            List<cFmtPara> lst = cRichFormat.ForDisplay(astrText);
+            if (cRichFormat.HasFormatting(lst)) return lst;
+            // Only code, a table or a rule: still drawn this way when it changed what shows (ticks, pipes, fences).
+            return cRichFormat.ToMarkdown(lst) == cRichFormat.Normalize(astrText).TrimEnd() ? null : lst;
         }
     }
 }
