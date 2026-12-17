@@ -96,6 +96,11 @@ namespace AgentDockStandalone {
 
         // The lines the pane shows now (its visible window), or null when it cannot be read.
         // Used by the Keys window and to notice a menu waiting for a pick (cComposeBox).
+        // What the last ReadScreen found: the buffer's size, the window and the cursor (for the menu
+        // log, Story 7111).
+        public static string LastScreenInfo = "";
+        private const int CNST_MIN_WINDOW_ROWS = 6;
+
         public static string[] ReadScreen(IntPtr ahwndTerminal) {
             string[] astrLines = null;
             WithConsole(ahwndTerminal, delegate {
@@ -107,6 +112,23 @@ namespace AgentDockStandalone {
                     if (!GetConsoleScreenBufferInfo(hOut, out info)) return "Could not read the pane's screen.";
                     int intTop = info.srWindow.Top, intBottom = info.srWindow.Bottom;
                     int intLeft = info.srWindow.Left, intWidth = info.srWindow.Right - info.srWindow.Left + 1;
+                    LastScreenInfo = "buffer " + info.dwSize.X + "x" + info.dwSize.Y + ", window rows " + info.srWindow.Top + ".."
+                        + info.srWindow.Bottom + " cols " + info.srWindow.Left + ".." + info.srWindow.Right + ", cursor "
+                        + info.dwCursorPosition.X + "," + info.dwCursorPosition.Y;
+                    // Story 7111: GitHub Copilot CLI's full-screen pickers (/resume in 1.0.108) left a
+                    // window of 2 rows here at work, so the picker's rows were never read. A window
+                    // that small is not what the terminal shows: read the whole buffer when it is a
+                    // screen's worth (a full-screen app's own buffer), else the rows around the cursor.
+                    if (intBottom - intTop + 1 < CNST_MIN_WINDOW_ROWS) {
+                        intLeft  = 0;
+                        intWidth = Math.Max(intWidth, info.dwSize.X);
+                        if (info.dwSize.Y <= 300) { intTop = 0; intBottom = info.dwSize.Y - 1; }
+                        else {
+                            intBottom = Math.Min(info.dwSize.Y - 1, info.dwCursorPosition.Y + 10);
+                            intTop    = Math.Max(0, intBottom - 60);
+                        }
+                        LastScreenInfo += " (window too small: read rows " + intTop + ".." + intBottom + ")";
+                    }
                     if (intWidth <= 0 || intBottom < intTop) return "The pane's screen is empty.";
                     if (intBottom - intTop > 300) intTop = intBottom - 300;
                     List<string> lst = new List<string>();

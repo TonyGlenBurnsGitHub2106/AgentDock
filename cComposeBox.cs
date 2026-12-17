@@ -685,8 +685,10 @@ namespace AgentDockStandalone {
             cScreenMenu menu = MenuFor(apane, astrLines, mstrCmdSent);
             bool blnBusy  = PaneBusy(apane.AbsorbedHwnd);
             bool blnFresh = !mblnCmdQueued && !blnBusy && (DateTime.Now - mdtCmdSent).TotalSeconds < 8;
-            cMenuLog.Write("WATCH read: menu=" + (menu == null ? "none" : menu.IsResult ? "answer" : "rows " + menu.Rows.Count)
-                + " busy=" + blnBusy + " fresh=" + blnFresh + " after " + (int)(DateTime.Now - mdtCmdSent).TotalMilliseconds + " ms");
+            cMenuLog.Write("WATCH read: menu=" + (menu == null ? "none" : menu.IsResult ? "answer" : (menu.IsLoose ? "loose, " : "") + "rows " + menu.Rows.Count)
+                + " busy=" + blnBusy + " fresh=" + blnFresh + " after " + (int)(DateTime.Now - mdtCmdSent).TotalMilliseconds + " ms; "
+                + (astrLines == null ? "screen not read" : astrLines.Length + " lines, " + cConsoleInput.LastScreenInfo));
+            if (menu != null && !menu.IsResult && !mblnCmdMenuSeen) cMenuLog.Screen("WATCH found a menu", astrLines);
             if (menu != null && (!menu.IsResult || blnFresh)) {
                 mblnCmdScreen = true;
                 mblnCmdWatch  = false;
@@ -2009,10 +2011,13 @@ namespace AgentDockStandalone {
             // Story 7111 (asked: "ESC does not work in that mode ... Esc should send esc to the
             // terminal"): Esc in an empty box goes to the pane, whatever it shows (a menu, a search,
             // a working agent: there Esc stops it, as in the terminal).
+            if (e.KeyCode == Keys.Escape)
+                cMenuLog.Write("ESC reached the box (text " + txtPrompt.TextLength + " chars, quote " + chpReply.HasQuote + ", mods " + e.Modifiers + ")");
             if (e.KeyCode == Keys.Escape && !e.Control && !e.Alt && !e.Shift && txtPrompt.TextLength == 0 && !chpReply.HasQuote) {
                 fAgentAbsorbedTerminal paneEsc = mfncTarget();
                 if (paneEsc != null && !paneEsc.IsDisposed) {
                     string strProblem = cConsoleInput.PressKeys(paneEsc.AbsorbedHwnd, "\u001b");
+                    cMenuLog.Write("ESC from the empty box to [" + paneEsc.Text + "]: " + (strProblem ?? "ok"));
                     mactStatus(strProblem == null ? "Sent Esc to " + paneEsc.Text + "." : "Esc not sent: " + strProblem);
                     e.SuppressKeyPress = true;
                     e.Handled = true;
