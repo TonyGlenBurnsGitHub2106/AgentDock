@@ -1138,9 +1138,10 @@ namespace AgentDockStandalone {
             if (!mblnNotesHidden) return WithPending(pane, alst, lst);
             List<cHistoryEntry> lstOut = new List<cHistoryEntry>();
             for (int i = 0; i < lst.Count; i++) {
-                bool blnNextIsAnswer = i + 1 < lst.Count && lst[i + 1].IsAnswer;
-                // A working note: another answer follows. A question is never one (Story 6874).
-                if (lst[i].IsAnswer && blnNextIsAnswer && lst[i].Questions == null) continue;
+                bool blnNextIsAnswer = i + 1 < lst.Count && lst[i + 1].IsAnswer && !lst[i + 1].IsNote;
+                // A working note: another answer follows. A question is never one (Story 6874), nor
+                // an interruption (Story 7111).
+                if (lst[i].IsAnswer && blnNextIsAnswer && lst[i].Questions == null && !lst[i].IsNote) continue;
                 lstOut.Add(lst[i]);
             }
             return WithPending(pane, alst, lstOut);
@@ -2027,9 +2028,11 @@ namespace AgentDockStandalone {
                         if (strTyped.Trim().Length > 0) Remember(strTyped);
                         txtPrompt.Clear();
                     }
+                    bool blnWasBusy = PaneBusy(paneEsc.AbsorbedHwnd);
                     string strProblem = cConsoleInput.PressKeys(paneEsc.AbsorbedHwnd, "\u001b");
                     cMenuLog.Write("ESC from the box to [" + paneEsc.Text + "]: " + (strProblem ?? "ok"));
-                    mactStatus(strProblem == null ? "Sent Esc to " + paneEsc.Text + "." : "Esc not sent: " + strProblem);
+                    mactStatus(strProblem != null ? "Esc not sent: " + strProblem
+                        : blnWasBusy ? "Interrupted " + paneEsc.Text + ". The agent stopped where it was." : "Sent Esc to " + paneEsc.Text + ".");
                     e.SuppressKeyPress = true;
                     e.Handled = true;
                     if (mblnCmdScreen) ReadCmdScreenSoon(200);

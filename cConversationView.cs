@@ -74,6 +74,8 @@ namespace AgentDockStandalone {
             Relayout();
         }
         private readonly Font mfntCaption = new Font("Segoe UI", 8F);
+        private readonly Font mfntNote    = new Font("Segoe UI", 8.5F, FontStyle.Bold);
+        private static readonly string CNST_NOTE_MARK = ((char)0x25A0).ToString() + "  ";   // a stop square
         private cComposeTheme mTheme = cComposeTheme.Named(cComposeTheme.CNST_DEFAULT);
         private Bubble mHover;
         private string mstrMessage = "";
@@ -393,6 +395,17 @@ namespace AgentDockStandalone {
                 b.ShowCaption = prev == null || prev.IsAnswer != entry.IsAnswer;
                 prev = entry;
                 b.Shown = ShownText(entry);
+                if (entry.IsNote) {
+                    // Story 7111: an event (Interrupted), a centered pill, never a speaker's bubble.
+                    Size szNote = TextRenderer.MeasureText(CNST_NOTE_MARK + entry.Text, mfntNote);
+                    int wn = Math.Min(Math.Max(80, intWidth - 2 * CNST_MARGIN), szNote.Width + 28);
+                    int hn = mfntNote.Height + 12;
+                    b.ShowCaption = false;
+                    b.Box = new Rectangle((intWidth - wn) / 2, y, wn, hn);
+                    y += hn + intGap;
+                    mlstBubbles.Add(b);
+                    continue;
+                }
                 if (Drawn(entry)) {
                     // A question in its own style (Story 6874): a fixed width, its height from
                     // laying it out. Banner runs the full width.
@@ -538,6 +551,16 @@ namespace AgentDockStandalone {
                 int intRadius = blnAnswer ? mStyle.AnswerRadius : mStyle.PromptRadius;
                 bool blnHover = b == mHover;
                 string strCaption = blnAnswer ? "Agent" : "You";
+
+                if (b.Entry.IsNote) {
+                    Color clrNote = mTheme.IsDark ? Color.FromArgb(255, 196, 120) : Color.FromArgb(180, 83, 9);
+                    using (GraphicsPath pathNote = Rounded(rc, rc.Height / 2))
+                    using (SolidBrush brNote = new SolidBrush(Color.FromArgb(40, clrNote)))
+                    using (Pen penNote = new Pen(clrNote, 1F)) { g.FillPath(brNote, pathNote); g.DrawPath(penNote, pathNote); }
+                    TextRenderer.DrawText(g, CNST_NOTE_MARK + b.Entry.Text, mfntNote, rc, clrNote,
+                        TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine);
+                    continue;
+                }
 
                 if (Drawn(b.Entry)) {
                     if (b.ShowCaption && mQStyle.Kind != eQuestionKind.Banner)

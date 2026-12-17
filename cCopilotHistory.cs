@@ -132,6 +132,15 @@ namespace AgentDockStandalone {
                                     continue;
                                 }
                             }
+                            // Story 7111: an interruption (Esc) shows, as a note where it happened.
+                            if (!ablnAnswersOnly && strLine.IndexOf("\"abort\"", StringComparison.Ordinal) >= 0) {
+                                Dictionary<string, object> rowAbort = null;
+                                try { rowAbort = js.DeserializeObject(strLine) as Dictionary<string, object>; } catch (Exception) { }
+                                if (rowAbort != null && "abort".Equals(rowAbort.ContainsKey("type") ? rowAbort["type"] as string : null)) {
+                                    if (lst.Count == 0 || !lst[lst.Count - 1].IsNote) lst.Add(cHistoryEntry.Interrupted());
+                                    continue;
+                                }
+                            }
                             if (strLine.IndexOf(".message", StringComparison.Ordinal) < 0) continue;
                             Dictionary<string, object> row;
                             try { row = js.DeserializeObject(strLine) as Dictionary<string, object>; } catch (Exception) { continue; }

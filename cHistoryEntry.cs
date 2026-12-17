@@ -16,6 +16,20 @@ namespace AgentDockStandalone {
         public string Answer;
 
         public cHistoryEntry(string astrText, bool ablnIsAnswer) { Text = astrText; IsAnswer = ablnIsAnswer; }
+
+        // Story 7111 (asked: "When I escaped, the conversation was interrupted [and that] did not show
+        // in the conversation window ... I did not know it was interrupted"): not a message but an
+        // event in the conversation, drawn as a centered note. Today: the agent was interrupted
+        // (Esc). Claude Code records "[Request interrupted by user]", Copilot CLI an "abort" event.
+        public bool IsNote;
+
+        public const string CNST_INTERRUPTED = "Interrupted. The agent stopped here.";
+
+        public static cHistoryEntry Interrupted() {
+            cHistoryEntry e = new cHistoryEntry(CNST_INTERRUPTED, true);
+            e.IsNote = true;
+            return e;
+        }
     }
 
     // What Up steps through, chosen in the compose box and remembered (ComposeUpMode).

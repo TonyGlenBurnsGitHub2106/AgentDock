@@ -545,6 +545,12 @@ namespace AgentDockStandalone {
                                 strLastMsgId = null;
                                 continue;
                             }
+                            // Story 7111: an interruption shows, as a note where it happened.
+                            if (strText != null && strText.TrimStart().StartsWith("[Request interrupted")) {
+                                if (lst.Count == 0 || !lst[lst.Count - 1].IsNote) lst.Add(cHistoryEntry.Interrupted());
+                                strLastMsgId = null;
+                                continue;
+                            }
                             if (strText == null || IsHarnessText(strText)) continue;
                             strText = UnwrapPaste(strText);
                             if (strText == null) continue;
