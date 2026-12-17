@@ -305,15 +305,23 @@ namespace AgentDockStandalone {
             }
             // A group's name among rows with details or checks (/mcp: "claude.ai", "Other MCPs"):
             // no check, no detail, not the cursor, while most rows have one.
+            // Also /resume's project name ("neutral") over its sessions: a row with no details, not
+            // the cursor, right above a row that has details, while most rows have details. A last
+            // row with no details (/memory "Open auto-memory folder") is a real row.
             int intMarked = 0, intRows = 0;
             foreach (cScreenMenuRow r in m.Rows) {
                 if (r.IsMore) continue;
                 intRows++;
-                if (r.IsChecked && r.Detail.Length > 0) intMarked++;
+                if (r.Detail.Length > 0) intMarked++;
             }
-            if (intMarked >= 2 && intMarked * 2 >= intRows)
-                foreach (cScreenMenuRow r in m.Rows)
-                    if (!r.IsMore && !r.IsChecked && !r.IsCursor && r.Detail.Length == 0 && r.Number == null) r.IsHeader = true;
+            if (intMarked >= 1 && intMarked * 2 >= intRows)
+                for (int i = 0; i < m.Rows.Count; i++) {
+                    cScreenMenuRow r = m.Rows[i];
+                    if (r.IsMore || r.IsChecked || r.IsCursor || r.Detail.Length > 0 || r.Number != null) continue;
+                    cScreenMenuRow next = null;
+                    for (int j = i + 1; j < m.Rows.Count && next == null; j++) if (!m.Rows[j].IsMore) next = m.Rows[j];
+                    if (next != null && next.Detail.Length > 0) r.IsHeader = true;
+                }
             // Two cursors (/memory marks a setting with the same glyph): the last is the cursor.
             int intLast = -1;
             for (int i = 0; i < m.Rows.Count; i++) if (m.Rows[i].IsCursor) intLast = i;

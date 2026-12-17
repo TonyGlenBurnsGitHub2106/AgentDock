@@ -304,6 +304,20 @@ namespace AgentDockStandalone {
             pnlInput.Resize += delegate { PlaceFormatToggle(); };
             pnlInput.Controls.Add(chpReply);
             pnlLeft.Controls.Add(pnlInput);
+            // Story 7111 (asked: "Did you fix such that I know which pane is active in single
+            // conversation mode?"): over the conversation, a bar naming the pane it is, in that
+            // pane's tab color. The dock's own box only, in Run conversation (a conversation pane has
+            // its own header). Added last, so it docks first, across the top.
+            lblTalking.Dock      = DockStyle.Top;
+            lblTalking.AutoSize  = false;
+            lblTalking.Height    = lblTalking.Font.Height + 14;
+            lblTalking.Font      = new Font("Segoe UI", 10F, FontStyle.Bold);
+            lblTalking.Height    = lblTalking.Font.Height + 12;
+            lblTalking.TextAlign = ContentAlignment.MiddleLeft;
+            lblTalking.Padding   = new Padding(8, 0, 8, 0);
+            lblTalking.AutoEllipsis = true;
+            lblTalking.Visible   = false;
+            pnlLeft.Controls.Add(lblTalking);
 
             // Docked from the back of the z-order: the Send area, then its bar, then the text fills.
             this.Controls.Add(pnlLeft);
@@ -584,6 +598,7 @@ namespace AgentDockStandalone {
             mdtCmdIdleSince = DateTime.MinValue;
             mblnCmdMenuSeen = false;
             mintCmdMenuMisses = 0;
+            mstrCmdChosen   = null;
             // The agent takes a moment to draw what the command shows.
             ReadCmdScreenSoon(400);
         }
@@ -609,7 +624,7 @@ namespace AgentDockStandalone {
                 mblnCmdScreen = true;
                 mblnCmdWatch  = false;
                 ShowCmdScreen(apane);
-                if (!menu.IsResult) mactStatus("Click a row in the " + mstrCmdSent + " menu to choose it, or click Esc under it to close it.");
+                if (!menu.IsResult) mactStatus("Click a row in the " + mstrCmdSent + " menu to choose it, or click the note under it to close it.");
                 return;
             }
             if (blnBusy) {
@@ -628,6 +643,7 @@ namespace AgentDockStandalone {
             if (!mblnCmdScreen) return;
             mblnCmdWatch  = false;
             mblnCmdScreen = false;
+            HideMenu();
             tmrCmdRead.Stop();
             mstrLiveStamp = null;
             if (mlstLiveRaw != null) vwLive.SetEntries(Shown(mlstLiveRaw), true);
@@ -645,6 +661,7 @@ namespace AgentDockStandalone {
         // conversation comes back by itself, with the agent's one-line answer in the status bar
         // ("Resume cancelled"). Two reads in a row without it, so a redraw does not end it.
         private bool mblnCmdMenuSeen;
+        private string mstrCmdChosen;      // the row a click picked (with Enter), for the status bar
         private int  mintCmdMenuMisses;
 
         private void ShowCmdScreen(fAgentAbsorbedTerminal apane) {
@@ -660,19 +677,80 @@ namespace AgentDockStandalone {
             if (menu != null && !menu.IsResult) {
                 mblnCmdMenuSeen = true;
                 mintCmdMenuMisses = 0;
-                vwLive.SetScreenMenu(menu);
+                ShowMenu(menu);
                 return;
             }
             if (mblnCmdMenuSeen) {
                 if (++mintCmdMenuMisses < 2) { ReadCmdScreenSoon(250); return; }
-                string strSaid = menu != null && menu.Result.Count > 0 ? menu.Result[0] : "";
+                // What you chose by clicking, else the agent's one-line answer (which may be an older
+                // one still on the screen, so a click's own words win).
+                string strSaid = mstrCmdChosen != null ? "chose " + mstrCmdChosen
+                               : menu != null && menu.Result.Count > 0 ? menu.Result[0] : "";
                 EndCmdScreen();
                 if (strSaid.Length > 0) mactStatus(mstrCmdSent + ": " + strSaid);
                 return;
             }
-            if (menu != null) { vwLive.SetScreenMenu(menu); return; }
+            if (menu != null) { ShowCmdAnswer(menu); return; }
             // Nothing the dock can draw: the conversation, never the terminal's raw lines.
             EndCmdScreen();
+        }
+
+        // Story 7111, round four (asked: "it is ugly again, not nice like questions and answers
+        // are"): a command's menu is drawn AS A QUESTION, with the question code, under the
+        // conversation, in the question style and theme you chose. Its band names the command
+        // ("/RESUME"), each row is a choice with its details under it, the cursor's row is ringed,
+        // and a click picks it (PickByClick hands it to PickMenuRow). The note under it closes the
+        // menu. A command that answered in text shows as an answer bubble.
+        private cScreenMenu mMenuNow;
+        private readonly List<int> mlstMenuRowOf = new List<int>();     // choice index -> row in mMenuNow.Rows
+
+        private void ShowMenu(cScreenMenu am) {
+            mMenuNow = am;
+            mlstMenuRowOf.Clear();
+            cQuestionItem it = new cQuestionItem();
+            it.Badge = am.Command.Length > 0 ? am.Command.ToUpperInvariant() : "MENU";
+            it.Mark  = "/";
+            List<string> lstText = new List<string>();
+            if (am.Title.Length > 0) lstText.Add(am.Title);
+            foreach (string l in am.Lines) lstText.Add(l);
+            it.Text = lstText.Count > 0 ? String.Join("\n", lstText.ToArray()) : "Choose one.";
+            string strMore = "";
+            string strCursor = null;
+            for (int i = 0; i < am.Rows.Count; i++) {
+                cScreenMenuRow r = am.Rows[i];
+                if (r.IsMore) { strMore = r.MoreText; continue; }
+                if (r.IsHeader) continue;
+                it.Choices.Add(new cQuestionChoice((r.IsChecked ? CNST_MENU_TICK : "") + r.Label, r.Detail));
+                mlstMenuRowOf.Add(i);
+                if (r.IsCursor) strCursor = (r.IsChecked ? CNST_MENU_TICK : "") + r.Label + "  " + r.Detail;
+                if (r.MoreBelow) strMore = "More below";
+            }
+            List<cQuestionItem> lst = new List<cQuestionItem>();
+            lst.Add(it);
+            vwLive.SetScreenQuestion(cAgentHistory.QuestionEntry(lst));
+            vwLive.SetQuestionCursor(strCursor);
+            vwLive.SetAsking("Click a row to choose it, or click here to close the menu."
+                + (strMore.Length > 0 ? "  (" + strMore + ": the arrow keys scroll while the box below is empty.)" : ""));
+        }
+
+        private static readonly string CNST_MENU_TICK = ((char)0x2713).ToString() + " ";
+
+        // A command's one-line (or few-line) answer, as an answer bubble under the conversation.
+        private void ShowCmdAnswer(cScreenMenu am) {
+            mMenuNow = null;
+            mlstMenuRowOf.Clear();
+            vwLive.SetAsking(null);
+            vwLive.SetQuestionCursor(null);
+            vwLive.SetScreenQuestion(new cHistoryEntry(am.Command + "\n" + String.Join("\n", am.Result.ToArray()), true));
+        }
+
+        private void HideMenu() {
+            if (mMenuNow == null && mlstMenuRowOf.Count == 0) { vwLive.SetScreenQuestion(null); return; }
+            mMenuNow = null;
+            mlstMenuRowOf.Clear();
+            vwLive.SetScreenQuestion(null);
+            vwLive.SetAsking(null);
+            vwLive.SetQuestionCursor(null);
         }
 
         // A row of a command's menu clicked (Story 7111): the arrows that move the agent's cursor to
@@ -695,7 +773,7 @@ namespace AgentDockStandalone {
 
         private void PickMenuRow(int aintRow) {
             fAgentAbsorbedTerminal pane = MenuPane();
-            cScreenMenu menu = vwLive.ScreenMenu;
+            cScreenMenu menu = mMenuNow;
             if (pane == null || menu == null || mblnMenuPicking || aintRow < 0 || aintRow >= menu.Rows.Count) return;
             int intCursor = menu.CursorIndex;
             cScreenMenuRow row = menu.Rows[aintRow];
@@ -744,13 +822,13 @@ namespace AgentDockStandalone {
             try { menu = cScreenMenu.Parse(cConsoleInput.ReadScreen(ahwnd), mstrCmdSent); } catch (Exception) { }
             int intCursor = menu == null ? -1 : menu.CursorIndex;
             if (menu == null || menu.IsResult || intCursor < 0) { mblnMenuPicking = false; ReadCmdScreenSoon(150); return; }
-            vwLive.SetScreenMenu(menu);
+            ShowMenu(menu);
             int intWant = -1;
             for (int i = 0; i < menu.Rows.Count && intWant < 0; i++)
                 if (menu.Rows[i].Label == mstrPickLabel && menu.Rows[i].Detail == mstrPickDetail && !menu.Rows[i].IsMore) intWant = i;
             if (intWant == intCursor) {
                 mblnMenuPicking = false;
-                if (mblnPickEnter) cConsoleInput.PressKeys(ahwnd, "\r");
+                if (mblnPickEnter) { cConsoleInput.PressKeys(ahwnd, "\r"); mstrCmdChosen = mstrPickLabel; }
                 ReadCmdScreenSoon(mblnPickEnter ? 250 : 150);
                 return;
             }
@@ -775,7 +853,18 @@ namespace AgentDockStandalone {
         // Keys for the terminal while a command's screen shows and the box is empty. True when used.
         private bool CmdScreenKey(KeyEventArgs e) {
             bool blnQuestion = !mblnCmdScreen && QuestionKeysOn();
-            if ((!mblnCmdScreen && !blnQuestion) || txtPrompt.TextLength > 0 || e.Control || e.Alt) return false;
+            if ((!mblnCmdScreen && !blnQuestion) || txtPrompt.TextLength > 0 || e.Alt) return false;
+            // Story 7111: a menu's Ctrl+letter keys (/resume: Ctrl+A shows every project).
+            if (e.Control) {
+                if (!mblnCmdScreen || e.Shift || e.KeyCode < Keys.A || e.KeyCode > Keys.Z) return false;
+                fAgentAbsorbedTerminal paneCtl = mfncTarget();
+                if (paneCtl == null || paneCtl.IsDisposed || paneCtl.AbsorbedHwnd != mhwndCmdScreen) return false;
+                cConsoleInput.PressKeys(paneCtl.AbsorbedHwnd, ((char)(e.KeyCode - Keys.A + 1)).ToString());
+                e.SuppressKeyPress = true;
+                e.Handled = true;
+                ReadCmdScreenSoon(200);
+                return true;
+            }
             switch (e.KeyCode) {
                 case Keys.Up: case Keys.Down: case Keys.Left: case Keys.Right:
                 case Keys.PageUp: case Keys.PageDown: case Keys.Home: case Keys.End:
@@ -1581,6 +1670,8 @@ namespace AgentDockStandalone {
         // The note under the question clicked: at the Submit step, submits (Enter on Submit;
         // from Cancel, Up first).
         private void SubmitByClick() {
+            // Story 7111: under a command's menu, the note closes it (Esc).
+            if (mblnCmdScreen && mMenuNow != null) { PressMenuKey("\u001b"); return; }
             if (!mblnSubmitStep) return;
             fAgentAbsorbedTerminal pane = mfncTarget();
             if (pane == null || pane.IsDisposed || !QuestionKeysOn() || pane.AbsorbedHwnd != mhwndQuestionKeys) return;
@@ -1598,6 +1689,11 @@ namespace AgentDockStandalone {
         // A choice clicked in the conversation (Story 6886): the keys that move the terminal's
         // cursor to it, then Enter (Space in a pick more than one list), sent one at a time.
         private void PickByClick(cQuestionItem ait, int aintIndex) {
+            // Story 7111: a command's menu, drawn as a question.
+            if (mblnCmdScreen && mMenuNow != null && ait != null && ait.Mark == "/") {
+                if (aintIndex >= 0 && aintIndex < mlstMenuRowOf.Count) PickMenuRow(mlstMenuRowOf[aintIndex]);
+                return;
+            }
             fAgentAbsorbedTerminal pane = mfncTarget();
             if (pane == null || pane.IsDisposed || !QuestionKeysOn() || pane.AbsorbedHwnd != mhwndQuestionKeys) {
                 mactStatus("That question is not waiting in the terminal now.");
@@ -1680,6 +1776,8 @@ namespace AgentDockStandalone {
         // Draws a Send to entry on its pane's tab color, with black or white text, whichever
         // reads better. The chosen entry in the open list gets a frame instead of the usual blue,
         // so its color still shows. A pane whose color the dock does not know is drawn plainly.
+        private Font mfntTargetBold;
+
         private void Target_DrawItem(object sender, DrawItemEventArgs e) {
             if (e.Index < 0 || e.Index >= cboTarget.Items.Count) { e.DrawBackground(); return; }
             TargetItem item = (TargetItem)cboTarget.Items[e.Index];
@@ -1694,14 +1792,21 @@ namespace AgentDockStandalone {
                 using (SolidBrush br = new SolidBrush(clrBack)) e.Graphics.FillRectangle(br, e.Bounds);
                 double dblLight = 0.299 * clrBack.R + 0.587 * clrBack.G + 0.114 * clrBack.B;
                 clrText = dblLight > 150 ? Color.Black : Color.White;
-                if (blnSelected) {
-                    Rectangle r = e.Bounds;
-                    r.Width -= 1; r.Height -= 1;
-                    using (Pen pen = new Pen(clrText, 2)) e.Graphics.DrawRectangle(pen, r);
-                }
             }
-            TextRenderer.DrawText(e.Graphics, item.Caption, cboTarget.Font,
-                Rectangle.Inflate(e.Bounds, -3, 0), clrText,
+            // Story 7111: the pane the conversation is with stands out: a thick bar at its left, a
+            // marker, bold, and a frame. The others are plain.
+            Rectangle rcText = Rectangle.Inflate(e.Bounds, -3, 0);
+            if (blnSelected) {
+                Color clrMark = clrBack.IsEmpty ? clrText : clrText;
+                using (SolidBrush br = new SolidBrush(clrMark)) e.Graphics.FillRectangle(br, e.Bounds.X, e.Bounds.Y, 5, e.Bounds.Height);
+                Rectangle r = e.Bounds;
+                r.Width -= 1; r.Height -= 1;
+                using (Pen pen = new Pen(clrMark, 2)) e.Graphics.DrawRectangle(pen, r);
+                rcText = new Rectangle(e.Bounds.X + 9, e.Bounds.Y, e.Bounds.Width - 12, e.Bounds.Height);
+            }
+            if (mfntTargetBold == null || mfntTargetBold.Size != cboTarget.Font.Size) mfntTargetBold = new Font(cboTarget.Font, FontStyle.Bold);
+            TextRenderer.DrawText(e.Graphics, (blnSelected ? CNST_TALK_MARK : "") + item.Caption, blnSelected ? mfntTargetBold : cboTarget.Font,
+                rcText, clrText,
                 TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
         }
 
@@ -1768,9 +1873,30 @@ namespace AgentDockStandalone {
         private bool mblnSyncing;
 
         private void ShowTarget() {
+            ShowTalking();
             if ((Control.MouseButtons & MouseButtons.Left) != 0 && cboTarget.ClientRectangle.Contains(cboTarget.PointToClient(Control.MousePosition))) return;
             mblnSyncing = true;
             try { SyncTargetList(); } finally { mblnSyncing = false; }
+        }
+
+        private readonly Label lblTalking = new Label();
+        private static readonly string CNST_TALK_MARK = ((char)0x25B6).ToString() + "  ";
+
+        // The bar over the conversation: which pane this conversation is, in its tab color.
+        private void ShowTalking() {
+            bool blnShow = !IsCard && mblnLive;
+            fAgentAbsorbedTerminal pane = blnShow ? mfncTarget() : null;
+            if (pane == null || pane.IsDisposed) { if (lblTalking.Visible) lblTalking.Visible = false; return; }
+            int intAt = mfncPanes().IndexOf(pane);
+            string strText = CNST_TALK_MARK + (intAt >= 0 ? (intAt + 1) + ". " : "") + pane.Text;
+            Color clrBack = cPaneColors.ColorOf(pane.AbsorbedHwnd);
+            if (clrBack.IsEmpty) clrBack = mTheme.IsSystem ? SystemColors.Highlight : mTheme.PromptEdge;
+            double dblLight = 0.299 * clrBack.R + 0.587 * clrBack.G + 0.114 * clrBack.B;
+            Color clrText = dblLight > 150 ? Color.Black : Color.White;
+            if (lblTalking.Text != strText) lblTalking.Text = strText;
+            if (lblTalking.BackColor != clrBack) lblTalking.BackColor = clrBack;
+            if (lblTalking.ForeColor != clrText) lblTalking.ForeColor = clrText;
+            if (!lblTalking.Visible) lblTalking.Visible = true;
         }
 
         private void SyncTargetList() {

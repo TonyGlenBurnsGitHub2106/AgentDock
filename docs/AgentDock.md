@@ -208,14 +208,15 @@ to the end).
   `plan`, `fusion`, `--session` ...), and picking one puts it in the box.
   Once a command is sent, the conversation above shows what the command put on the terminal's
   screen, under "You sent /resume", since what a command shows (a list, a menu, a settings screen)
-  is never part of the conversation. **A menu is drawn as a card** in the conversation's own theme:
-  its title, its tabs, the search line, one row per choice with its details in a quieter color, the
-  row the agent's cursor is on lit, check marks in green, and the keys it takes as small key caps.
-  **Click a row to pick it** (the dock moves the agent's cursor there and presses Enter; in a menu
-  with no Enter, such as `/skills`, it only moves there). **Click a key cap** (Esc, Ctrl+A ...) to
-  press it. Once the menu closes, the conversation comes back by itself and the agent's one-line
-  answer ("Resume cancelled") shows in the status bar. A command that answers in text
-  (`/output-style`) shows that text in a card. **Sent to a pane that is working**, the command
+  is never part of the conversation. **A menu is drawn as a question**, under the conversation,
+  in your question style and theme: a band naming the command ("/RESUME"), then one box per choice
+  with its details under it (for `/resume`: when, branch, size), the agent's current row ringed.
+  **Click a row to choose it** (the dock moves the agent's cursor there and presses Enter; in a menu
+  with no Enter, such as `/skills`, it only moves there). **Click the note under it** to close the
+  menu. While the box is empty the arrow keys, Enter, Esc and Ctrl+letter keys (Ctrl+A in `/resume`
+  shows every project) go to the menu too. Once the menu closes, the conversation comes back by
+  itself and the status bar says what you chose. A command that answers in text
+  (`/output-style`) shows that text as an answer bubble. **Sent to a pane that is working**, the command
   waits in the agent's queue: the conversation stays, the status bar says so, and the card appears
   by itself when the agent finishes and the menu opens. A command that starts the agent working
   (`/review`, a skill) simply shows in the conversation. The terminal's raw lines are never shown
@@ -342,7 +343,9 @@ to the end).
   same).
 - **Send to**, under **Send**, lists the panes and shows which one the prompt goes to. It is an
   open list, not a dropdown: every pane shows at once, and one click on a pane sends there instead.
-  It follows the pane you click in. A long list scrolls. **Right-click a pane** in the list for
+  It follows the pane you click in. A long list scrolls. The pane you are talking to is bold, framed
+  and marked with a triangle, and in Run conversation a bar over the conversation names it in its
+  tab's color. **Right-click a pane** in the list for
   **Send here**, **Close pane** (as Agents -> Close Active Pane: a terminal the dock took in goes back
   to the desktop) and **Terminate pane** (the pane and its terminal close together and the agent
   session ends, as a conversation pane's X does). Both ask first and name the pane.

@@ -61,6 +61,10 @@ namespace AgentDockStandalone {
     internal sealed class cQuestionItem {
         public string Header = "";
         public string Text = "";
+        // Story 7111: a slash command's menu is drawn as a question. Its band says the command
+        // ("/RESUME") instead of "QUESTION", and its mark is "/" instead of "?".
+        public string Badge = "QUESTION";
+        public string Mark  = "?";
         public bool Multi;      // more than one choice may be picked (Story 6886)
         public readonly List<cQuestionChoice> Choices = new List<cQuestionChoice>();
     }

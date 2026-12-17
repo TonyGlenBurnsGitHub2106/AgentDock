@@ -663,7 +663,7 @@ namespace AgentDockStandalone {
                     }
                     // The title: "QUESTION" (and its header), in a band on a Card, beside a "?"
                     // badge otherwise.
-                    string strTitle = it.Header.Length > 0 ? "QUESTION  \u00B7  " + it.Header.ToUpperInvariant() : "QUESTION";
+                    string strTitle = it.Header.Length > 0 ? it.Badge + "  \u00B7  " + it.Header.ToUpperInvariant() : it.Badge;
                     if (k == eQuestionKind.Card) {
                         int intBand = fntSmallBold.Height + 10;
                         if (q == 0) {
@@ -674,7 +674,7 @@ namespace AgentDockStandalone {
                                     using (SolidBrush br = new SolidBrush(clrEdge)) ag.FillRectangle(br, arc.X, arc.Y, arc.Width, intBand);
                                 }
                                 ag.Clip = rgnOld;
-                                TextRenderer.DrawText(ag, "?  " + strTitle, fntSmallBold, new Rectangle(arc.X + CNST_Q_PAD, arc.Y, arc.Width - 2 * CNST_Q_PAD, intBand),
+                                TextRenderer.DrawText(ag, it.Mark + "  " + strTitle, fntSmallBold, new Rectangle(arc.X + CNST_Q_PAD, arc.Y, arc.Width - 2 * CNST_Q_PAD, intBand),
                                     Contrast(clrEdge), TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis);
                             }
                             y = arc.Y + intBand + 10;
@@ -689,7 +689,7 @@ namespace AgentDockStandalone {
                         if (blnPaint) {
                             Rectangle rcBadge = new Rectangle(xBadge, y, intBadge, intBadge);
                             using (SolidBrush br = new SolidBrush(clrEdge)) ag.FillEllipse(br, rcBadge);
-                            TextRenderer.DrawText(ag, "?", fntSmallBold, rcBadge, Contrast(clrEdge),
+                            TextRenderer.DrawText(ag, it.Mark, fntSmallBold, rcBadge, Contrast(clrEdge),
                                 TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
                             TextRenderer.DrawText(ag, strTitle, fntSmallBold, new Rectangle(xBadge + intBadge + 6, y, szTitle.Width + 4, intBadge),
                                 k == eQuestionKind.Buttons || k == eQuestionKind.Banner ? clrEdge : clrSoft,
@@ -851,6 +851,8 @@ namespace AgentDockStandalone {
             it.Header = ait.Header;
             it.Text   = ait.Text;
             it.Multi  = ait.Multi;
+            it.Badge  = ait.Badge;
+            it.Mark   = ait.Mark;
             it.Choices.AddRange(mlstScreenChoices);
             return it;
         }
@@ -912,9 +914,14 @@ namespace AgentDockStandalone {
         internal static cQuestionChoice CursorChoice(cQuestionItem ait, string astrLine) {
             if (String.IsNullOrEmpty(astrLine)) return null;
             cQuestionChoice best = null;
+            int intBest = -1;
             foreach (cQuestionChoice c in ait.Choices) {
                 if (c.Label.Length == 0 || astrLine.IndexOf(c.Label, StringComparison.OrdinalIgnoreCase) < 0) continue;
-                if (best == null || c.Label.Length > best.Label.Length) best = c;
+                // Story 7111: menus repeat names (/resume lists four sessions called "misc"), so a
+                // choice whose details are on the line too wins.
+                int intScore = c.Label.Length
+                    + (c.Description.Length > 0 && astrLine.IndexOf(c.Description, StringComparison.OrdinalIgnoreCase) >= 0 ? 100000 : 0);
+                if (intScore > intBest) { best = c; intBest = intScore; }
             }
             return best;
         }
