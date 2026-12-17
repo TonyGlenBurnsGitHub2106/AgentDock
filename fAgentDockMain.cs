@@ -193,10 +193,12 @@ namespace AgentDockStandalone {
                 mCompose.SetShown(false);
                 msplCompose.Visible = false;
                 if (mdi != null) mdi.Visible = false;
+                if (mPanes != null) mPanes.ReTile();   // Story 7111: hidden terminals get a real size
                 mGrid.SetShown(true);
             } else {
                 mGrid.SetShown(false);
                 if (mdi != null) mdi.Visible = true;
+                if (mPanes != null) mPanes.ReTile();   // Story 7111: back to the visible area
                 mCompose.SetShown(cDockSettings.ShowComposeBox);
                 msplCompose.Visible = mCompose.Visible;
             }
@@ -1462,6 +1464,7 @@ namespace AgentDockStandalone {
             if (ablnFull) {
                 mintComposeHeightBeforeFull = mCompose.Height;
                 if (mdi != null) mdi.Visible = false;
+                if (mPanes != null) mPanes.ReTile();   // Story 7111: hidden terminals get a real size
                 msplCompose.Visible = false;
                 mCompose.Dock = DockStyle.Fill;
             } else {
@@ -1469,6 +1472,7 @@ namespace AgentDockStandalone {
                 if (mintComposeHeightBeforeFull > 0) mCompose.Height = mintComposeHeightBeforeFull;
                 msplCompose.Visible = mCompose.Visible;
                 if (mdi != null) mdi.Visible = true;
+                if (mPanes != null) mPanes.ReTile();   // Story 7111: back to the visible area
             }
             this.ResumeLayout(true);
             if (!ablnFull && mPanes != null) mPanes.ReTile();

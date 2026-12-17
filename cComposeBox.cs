@@ -626,8 +626,12 @@ namespace AgentDockStandalone {
             cScreenMenu menu = MenuFor(apane, astrLines, "");
             if (menu == null || menu.IsResult || menu.IsLoose) return null;   // a loose reading only after a command is sent
             astrCommand = cScreenMenu.LastEcho(astrLines);
+            string strSig = menu.Signature;
+            if (strSig != mstrOpenMenuLogged) { mstrOpenMenuLogged = strSig; cMenuLog.Screen("OPEN MENU seen on the screen (" + menu.Rows.Count + " rows, cursor " + menu.CursorIndex + ")", astrLines); }
             return menu;
         }
+
+        private string mstrOpenMenuLogged;
 
         // Shows the menu open on apane's screen. False when there is none, or a question owns it.
         private bool ShowOpenMenu(fAgentAbsorbedTerminal apane) {
@@ -2009,15 +2013,17 @@ namespace AgentDockStandalone {
             if (SlashKey(e)) return;
             if (CmdScreenKey(e)) return;
             // Story 7111 (asked: "ESC does not work in that mode ... Esc should send esc to the
-            // terminal"): Esc in an empty box goes to the pane, whatever it shows (a menu, a search,
-            // a working agent: there Esc stops it, as in the terminal).
+            // terminal", then "ESC key still is not sent to the terminal"): Esc goes to the pane
+            // ALWAYS, whatever is in the box (the text stays) and whatever the pane shows (a menu, a
+            // search, a working agent: there Esc stops it, as in the terminal). Only the dock's own
+            // "/" suggestion list takes the first Esc (SlashKey, above), to close itself.
             if (e.KeyCode == Keys.Escape)
                 cMenuLog.Write("ESC reached the box (text " + txtPrompt.TextLength + " chars, quote " + chpReply.HasQuote + ", mods " + e.Modifiers + ")");
-            if (e.KeyCode == Keys.Escape && !e.Control && !e.Alt && !e.Shift && txtPrompt.TextLength == 0 && !chpReply.HasQuote) {
+            if (e.KeyCode == Keys.Escape && !e.Control && !e.Alt && !e.Shift) {
                 fAgentAbsorbedTerminal paneEsc = mfncTarget();
                 if (paneEsc != null && !paneEsc.IsDisposed) {
                     string strProblem = cConsoleInput.PressKeys(paneEsc.AbsorbedHwnd, "\u001b");
-                    cMenuLog.Write("ESC from the empty box to [" + paneEsc.Text + "]: " + (strProblem ?? "ok"));
+                    cMenuLog.Write("ESC from the box to [" + paneEsc.Text + "]: " + (strProblem ?? "ok"));
                     mactStatus(strProblem == null ? "Sent Esc to " + paneEsc.Text + "." : "Esc not sent: " + strProblem);
                     e.SuppressKeyPress = true;
                     e.Handled = true;
@@ -2094,8 +2100,8 @@ namespace AgentDockStandalone {
                 // screen takes the keys.
                 if ((SlashOpen() || ((mblnCmdScreen || QuestionKeysOn()) && txtPrompt.TextLength == 0))
                     && (e.KeyCode == Keys.Tab || e.KeyCode == Keys.Escape)) e.IsInputKey = true;
-                // Story 7111: Esc in an empty box always reaches KeyDown (it goes to the pane).
-                if (e.KeyCode == Keys.Escape && txtPrompt.TextLength == 0) e.IsInputKey = true;
+                // Story 7111: Esc always reaches KeyDown (it goes to the pane).
+                if (e.KeyCode == Keys.Escape) e.IsInputKey = true;
             };
             tmrCmdRead.Tick += delegate {
                 tmrCmdRead.Stop();

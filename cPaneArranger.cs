@@ -292,10 +292,21 @@ namespace AgentDockShared {
             f.SetBounds(x, y, Math.Max(w, 1), Math.Max(h, 1));
         }
 
+        // Story 7111: in conversation panes and Single Conversation the MdiClient is hidden, and after
+        // a restart it never got a real size, so the terminals were tiled into a scrap of space and a
+        // full-screen agent screen (Copilot's /resume picker) had 2 rows to draw in. While the MdiClient
+        // is hidden, the terminals are laid out over the dock's whole client area (at least 800 x 600): they
+        // are not seen, and their agents get a real screen.
+        private const int CNST_MIN_AREA_W = 400, CNST_MIN_AREA_H = 300;
+
         private Rectangle ClientArea() {
             foreach (Control c in mfrmHost.Controls) {
                 MdiClient mc = c as MdiClient;
-                if (mc != null) return new Rectangle(0, 0, mc.ClientSize.Width, mc.ClientSize.Height);
+                if (mc == null) continue;
+                if (mc.Visible)
+                    return new Rectangle(0, 0, mc.ClientSize.Width, mc.ClientSize.Height);
+                Size sz = mfrmHost.ClientSize;
+                return new Rectangle(0, 0, Math.Max(sz.Width, CNST_MIN_AREA_W * 2), Math.Max(sz.Height, CNST_MIN_AREA_H * 2));
             }
             return Rectangle.Empty;
         }
