@@ -169,8 +169,11 @@ namespace AgentDockStandalone {
             return n;
         }
 
-        // A command's echo in the history ("<cursor> /resume").
+        // A command's echo in the history ("<cursor> /resume"), at the left edge. A menu row whose
+        // name starts with "/" (a /resume session named by its first command, "  <cursor> /agents")
+        // is indented, and is not one: taking it for the echo cut the menu above its rows.
         private static bool IsEcho(string at) {
+            if (Indent(at) > 1) return false;
             string t = at.Trim();
             return t.Length > 2 && (t[0] == CH_CURSOR || t[0] == '>') && t.Substring(1).TrimStart().StartsWith("/");
         }
@@ -184,9 +187,17 @@ namespace AgentDockStandalone {
                 if (IsHint(a[i])) { intFoot = i; break; }
             }
             if (intFoot < 0) return null;
+            // A narrow pane wraps the keys over several lines, and a piece ("projects . ctrl+b to
+            // only show current") may name no key word itself: a line at the key line's indent
+            // holding a separator dot belongs to it too.
             int intFootTop = intFoot;
-            while (intFootTop > 0 && a[intFootTop - 1].Trim().Length > 0 && IsHint(a[intFootTop - 1])
-                   && a[intFootTop - 1].IndexOf(CH_CURSOR) < 0) intFootTop--;
+            while (intFootTop > 0) {
+                string strUp = a[intFootTop - 1];
+                if (strUp.Trim().Length == 0 || strUp.IndexOf(CH_CURSOR) >= 0 || IsRule(strUp)) break;
+                bool blnSameIndent = Indent(strUp) == Indent(a[intFootTop]);
+                if (IsHint(strUp) || (blnSameIndent && strUp.IndexOf(" " + CH_DOT + " ") >= 0)) intFootTop--;
+                else break;
+            }
             // The menu starts under the rule (or the command's echo) above it.
             int intTop = intFootTop;
             while (intTop > 0) {
@@ -296,7 +307,8 @@ namespace AgentDockStandalone {
             int intLast = -1;
             for (int i = 0; i < m.Rows.Count; i++) if (m.Rows[i].IsCursor) intLast = i;
             for (int i = 0; i < m.Rows.Count; i++) m.Rows[i].IsCursor = i == intLast;
-            if (m.Rows.Count == 0 && m.Title.Length == 0) return null;
+            // No row read: not a menu this reader understands. The terminal's own lines show instead.
+            if (m.Rows.Count == 0) return null;
             return m;
         }
 

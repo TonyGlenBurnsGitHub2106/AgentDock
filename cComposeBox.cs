@@ -235,7 +235,7 @@ namespace AgentDockStandalone {
                 TargetItem item = cboTarget.SelectedItem as TargetItem;
                 if (item != null) { mactSetTarget(item.Pane); FollowTarget(); }
             };
-            cboTarget.MouseUp += delegate { txtPrompt.Focus(); };
+            cboTarget.MouseUp += new MouseEventHandler(Target_MouseUp);
             // Each pane is shown in its own tab's color (Story 6828).
             cboTarget.DrawMode   = DrawMode.OwnerDrawFixed;
             cboTarget.ItemHeight = cboTarget.Font.Height + 8;
@@ -644,8 +644,16 @@ namespace AgentDockStandalone {
             cScreenMenuRow row = menu.Rows[aintRow];
             mstrPickLabel  = row.Label;
             mstrPickDetail = row.Detail;
-            mblnPickEnter  = false;
-            foreach (cScreenMenuHint h in menu.Hints) if (h.Send == "\r") mblnPickEnter = true;
+            // A click picks: Enter, which a narrow pane's key line may not even list (/resume drops
+            // "enter to resume" when it wraps). Not in a list where Space changes a setting and no
+            // Enter is offered (/skills): there a click only moves the cursor.
+            bool blnEnter = false, blnSpaceChanges = false;
+            foreach (cScreenMenuHint h in menu.Hints) {
+                if (h.Send == "\r") blnEnter = true;
+                string w = (h.Words ?? "").ToLowerInvariant();
+                if (h.Send == " " && (w.StartsWith("change") || w.StartsWith("toggle"))) blnSpaceChanges = true;
+            }
+            mblnPickEnter  = blnEnter || !blnSpaceChanges;
             mintPickTries  = 0;
             txtPrompt.Focus();
             if (intCursor < 0) {
@@ -1637,6 +1645,42 @@ namespace AgentDockStandalone {
             TextRenderer.DrawText(e.Graphics, item.Caption, cboTarget.Font,
                 Rectangle.Inflate(e.Bounds, -3, 0), clrText,
                 TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+        }
+
+        // Story 7111, asked: "On the list, I should be able to right click and close a terminal on
+        // the items in the list." A right-click on a pane offers Send here and Close pane. Close is
+        // the dock's own (PaneCloseWanted), so it asks first and names the pane, as Agents -> Close
+        // Active Pane does.
+        public event Action<Form> PaneCloseWanted;
+        private ContextMenuStrip mmnuTarget;
+        private cComposeTheme    mmnuTargetTheme;
+        private Form             mfrmMenuPane;
+
+        private void Target_MouseUp(object sender, MouseEventArgs e) {
+            if (e.Button != MouseButtons.Right) { txtPrompt.Focus(); return; }
+            int intAt = cboTarget.IndexFromPoint(e.Location);
+            if (intAt < 0 || intAt >= cboTarget.Items.Count) return;
+            TargetItem item = (TargetItem)cboTarget.Items[intAt];
+            mfrmMenuPane = item.Pane;
+            if (mmnuTarget != null && mmnuTargetTheme != mTheme) { mmnuTarget.Dispose(); mmnuTarget = null; }
+            if (mmnuTarget == null) {
+                mmnuTargetTheme = mTheme;
+                mmnuTarget = cFancyMenu.Create(mTheme);
+                ToolStripMenuItem miSend = cFancyMenu.Item(mmnuTarget, "&Send here", cFancyMenu.GLYPH_REPLY, cFancyMenu.TINT_REPLY, null, true,
+                    delegate {
+                        if (mfrmMenuPane == null || mfrmMenuPane.IsDisposed) return;
+                        mactSetTarget(mfrmMenuPane); FollowTarget(); txtPrompt.Focus();
+                    });
+                miSend.ToolTipText = "Send prompts to this pane.";
+                ToolStripMenuItem miClose = cFancyMenu.Item(mmnuTarget, "&Close pane", cFancyMenu.GLYPH_DELETE, cFancyMenu.TINT_DELETE, null, true,
+                    delegate {
+                        if (mfrmMenuPane == null || mfrmMenuPane.IsDisposed) return;
+                        if (PaneCloseWanted != null) PaneCloseWanted(mfrmMenuPane);
+                        txtPrompt.Focus();
+                    });
+                miClose.ToolTipText = "Close this pane's terminal. The dock asks first.";
+            }
+            mmnuTarget.Show(cboTarget, e.Location);
         }
 
         // Keeps the Send to list in step with the panes and the current pane. Left alone while it

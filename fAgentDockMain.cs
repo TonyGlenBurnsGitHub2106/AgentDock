@@ -85,6 +85,7 @@ namespace AgentDockStandalone {
             // Run conversation grows the box (Story 6845): the panes make room.
             mCompose.SizeChanged += delegate { if (mPanes != null && mCompose.Visible && !mCompose.IsFullScreen) mPanes.ReTile(); };
             mCompose.FullScreenChanged += new Action<bool>(SetComposeFullScreen);
+            mCompose.PaneCloseWanted   += new Action<Form>(ClosePane);       // Story 7111: right-click in Send to
 
             // The agent's state, at the right of the status bar (Story 6845): amber while the
             // pane in Send to is working, green when it is waiting for you.
@@ -1804,6 +1805,13 @@ namespace AgentDockStandalone {
                     : "Click inside a pane first, then close it.";
                 return;
             }
+            ClosePane(pane);
+        }
+
+        // Closes one pane after asking (Agents -> Close Active Pane, and Close pane on the compose
+        // box's Send to list, Story 7111).
+        private void ClosePane(Form pane) {
+            if (pane == null || pane.IsDisposed) return;
             fAgentAbsorbedTerminal abs = pane as fAgentAbsorbedTerminal;
             bool blnEnds = abs == null || abs.IsOwnedSpawn;
             DialogResult dr = MessageBox.Show(this,
