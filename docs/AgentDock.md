@@ -218,7 +218,10 @@ to the end).
   itself and the status bar says what you chose. A menu open in the pane shows this way however it
   was opened (even typed in the terminal), and while one is open the dock types nothing into the pane:
   choose from it or close it, then send again. **Esc with an empty box always goes to the pane** (it
-  closes a menu or a search, and stops a working agent, as in the terminal). A command that answers in text
+  closes a menu or a search, and stops a working agent, as in the terminal). In GitHub Copilot CLI, a
+  menu the dock cannot read row by row still shows as a card with its lines, worked with the arrow keys,
+  Enter and Esc. The dock keeps a short log of these steps in `config\menu-log.txt` (what it read on the
+  screen and whether it found a menu), for finding out why a menu did not show. A command that answers in text
   (`/output-style`) shows that text as an answer bubble. **Sent to a pane that is working**, the command
   waits in the agent's queue: the conversation stays, the status bar says so, and the card appears
   by itself when the agent finishes and the menu opens. A command that starts the agent working

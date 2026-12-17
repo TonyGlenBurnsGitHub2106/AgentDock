@@ -606,6 +606,7 @@ namespace AgentDockStandalone {
             mblnCmdMenuSeen = false;
             mintCmdMenuMisses = 0;
             mstrCmdChosen   = null;
+            cMenuLog.Write("WATCH start " + mstrCmdSent + " queued=" + mblnCmdQueued);
             // The agent takes a moment to draw what the command shows.
             ReadCmdScreenSoon(400);
         }
@@ -622,10 +623,8 @@ namespace AgentDockStandalone {
             string[] astrLines = null;
             try { astrLines = cConsoleInput.ReadScreen(apane.AbsorbedHwnd); } catch (Exception) { }
             if (astrLines == null) return null;
-            cScreenMenu menu = null;
-            try { menu = cScreenMenu.Parse(astrLines, ""); } catch (Exception) { }
-            if (menu == null || menu.IsResult || menu.Rows.Count == 0) return null;
-            if (!PaneIsClaude(apane) && (menu.Rows.Count < 2 || menu.CursorIndex < 0)) return null;
+            cScreenMenu menu = MenuFor(apane, astrLines, "");
+            if (menu == null || menu.IsResult || menu.IsLoose) return null;   // a loose reading only after a command is sent
             astrCommand = cScreenMenu.LastEcho(astrLines);
             return menu;
         }
@@ -656,6 +655,21 @@ namespace AgentDockStandalone {
                 && (intState == 1 || intState == cAgentHistory.CNST_ASKING);
         }
 
+        // The menu on apane's screen. Claude Code: read row by row, or none. GitHub Copilot CLI (no
+        // menu of it seen yet, Story 7111): row by row when two rows and a cursor read cleanly, else
+        // the loose reading (its lines in a card, worked with the keys), so a Copilot menu never
+        // shows as nothing.
+        private cScreenMenu MenuFor(fAgentAbsorbedTerminal apane, string[] aastrLines, string astrCommand) {
+            if (aastrLines == null) return null;
+            cScreenMenu menu = null;
+            try { menu = cScreenMenu.Parse(aastrLines, astrCommand); } catch (Exception) { }
+            if (PaneIsClaude(apane)) return menu;
+            if (menu != null && (menu.IsResult || (menu.Rows.Count >= 2 && menu.CursorIndex >= 0))) return menu;
+            cScreenMenu loose = null;
+            try { loose = cScreenMenu.ParseLoose(aastrLines, astrCommand); } catch (Exception) { }
+            return loose ?? menu;
+        }
+
         private bool PaneBusy(IntPtr ahwnd) {
             int intState;
             return mdicPaneState.TryGetValue(ahwnd, out intState) && intState == 1;
@@ -668,11 +682,11 @@ namespace AgentDockStandalone {
             if (apane == null || apane.IsDisposed || apane.AbsorbedHwnd != mhwndCmdScreen) { mblnCmdWatch = false; return; }
             string[] astrLines = null;
             try { astrLines = cConsoleInput.ReadScreen(apane.AbsorbedHwnd); } catch (Exception) { }
-            cScreenMenu menu = null;
-            try { menu = cScreenMenu.Parse(astrLines, mstrCmdSent); } catch (Exception) { }
-            if (menu != null && !menu.IsResult && !PaneIsClaude(apane) && (menu.Rows.Count < 2 || menu.CursorIndex < 0)) menu = null;
+            cScreenMenu menu = MenuFor(apane, astrLines, mstrCmdSent);
             bool blnBusy  = PaneBusy(apane.AbsorbedHwnd);
             bool blnFresh = !mblnCmdQueued && !blnBusy && (DateTime.Now - mdtCmdSent).TotalSeconds < 8;
+            cMenuLog.Write("WATCH read: menu=" + (menu == null ? "none" : menu.IsResult ? "answer" : "rows " + menu.Rows.Count)
+                + " busy=" + blnBusy + " fresh=" + blnFresh + " after " + (int)(DateTime.Now - mdtCmdSent).TotalMilliseconds + " ms");
             if (menu != null && (!menu.IsResult || blnFresh)) {
                 mblnCmdScreen = true;
                 mblnCmdWatch  = false;
@@ -683,17 +697,25 @@ namespace AgentDockStandalone {
             if (blnBusy) {
                 // Sent to a busy pane: wait for it (half an hour at most). Sent to an idle pane and
                 // the agent started working: the command was a prompt (/review), nothing to show.
-                if (!mblnCmdQueued || (DateTime.Now - mdtCmdSent).TotalMinutes > 30) mblnCmdWatch = false;
+                if (!mblnCmdQueued || (DateTime.Now - mdtCmdSent).TotalMinutes > 30) {
+                    mblnCmdWatch = false;
+                    cMenuLog.Screen("WATCH ends: the pane is working (a prompt command)", astrLines);
+                }
                 mdtCmdIdleSince = DateTime.MinValue;
                 return;
             }
             if (mdtCmdIdleSince == DateTime.MinValue) mdtCmdIdleSince = DateTime.Now;
-            if ((DateTime.Now - mdtCmdIdleSince).TotalSeconds > CNST_CMD_IDLE_SECONDS) { mblnCmdWatch = false; return; }
+            if ((DateTime.Now - mdtCmdIdleSince).TotalSeconds > CNST_CMD_IDLE_SECONDS) {
+                mblnCmdWatch = false;
+                cMenuLog.Screen("WATCH ends: idle with no menu", astrLines);
+                return;
+            }
             if ((DateTime.Now - mdtCmdSent).TotalSeconds < 4) ReadCmdScreenSoon(500);
         }
 
         private void EndCmdScreen() {
             if (!mblnCmdScreen) return;
+            try { cMenuLog.Write("MENU ends (" + new System.Diagnostics.StackTrace().GetFrame(1).GetMethod().Name + ")"); } catch (Exception) { }
             mblnCmdWatch  = false;
             mblnCmdScreen = false;
             HideMenu();
@@ -721,13 +743,9 @@ namespace AgentDockStandalone {
             string[] astrLines = null;
             try { astrLines = cConsoleInput.ReadScreen(apane.AbsorbedHwnd); } catch (Exception) { }
             if (astrLines == null) { mblnCmdScreen = false; return; }
-            cScreenMenu menu = null;
-            try { menu = cScreenMenu.Parse(astrLines, mstrCmdSent); } catch (Exception) { }
-            // The card was built from Claude Code's screens. No Copilot CLI menu has been seen yet,
-            // so for Copilot it shows only when at least two rows and a cursor read cleanly; any
-            // other screen keeps the terminal's own lines, as before.
-            if (menu != null && !menu.IsResult && !PaneIsClaude(apane) && (menu.Rows.Count < 2 || menu.CursorIndex < 0)) menu = null;
+            cScreenMenu menu = MenuFor(apane, astrLines, mstrCmdSent);
             if (menu != null && !menu.IsResult) {
+                if (!mblnCmdMenuSeen) cMenuLog.Write("MENU shown: " + mstrCmdSent + ", " + menu.Rows.Count + " rows");
                 mblnCmdMenuSeen = true;
                 mintCmdMenuMisses = 0;
                 ShowMenu(menu);
@@ -782,8 +800,11 @@ namespace AgentDockStandalone {
             lst.Add(it);
             vwLive.SetScreenQuestion(cAgentHistory.QuestionEntry(lst));
             vwLive.SetQuestionCursor(strCursor);
-            vwLive.SetAsking("Click a row to choose it, or click here to close the menu."
-                + (strMore.Length > 0 ? "  (" + strMore + ": the arrow keys scroll while the box below is empty.)" : ""));
+            if (am.IsLoose || it.Choices.Count == 0)
+                vwLive.SetAsking("Use the arrow keys and Enter while the box below is empty to choose. Click here, or press Esc, to close the menu.");
+            else
+                vwLive.SetAsking("Click a row to choose it, or click here to close the menu."
+                    + (strMore.Length > 0 ? "  (" + strMore + ": the arrow keys scroll while the box below is empty.)" : ""));
         }
 
         private static readonly string CNST_MENU_TICK = ((char)0x2713).ToString() + " ";
@@ -2423,7 +2444,11 @@ namespace AgentDockStandalone {
             }
             IntPtr hwnd = pane.AbsorbedHwnd;
             // Story 7111: a menu open in the pane takes what is typed as its search. Show it instead.
+            if (strText.TrimStart().StartsWith("/"))
+                cMenuLog.Write("SEND " + strText.Trim() + " to [" + pane.Text + "] card=" + IsCard + " live=" + mblnLive
+                    + " busyOrAsking=" + IsBusyOrAsking(pane) + " cmdScreen=" + mblnCmdScreen + " watch=" + mblnCmdWatch);
             if (!ablnNow && mblnLive && !IsBusyOrAsking(pane) && ShowOpenMenu(pane)) {
+                cMenuLog.Write("SEND refused: a menu is open on the screen (" + mstrCmdSent + ")");
                 tmrSlashType.Stop(); tmrSlashRead.Stop(); HideSlash();
                 mactStatus(pane.Text + " has a " + mstrCmdSent + " menu open, shown above. Choose from it or click the note under it to close it, then send again.");
                 return;
@@ -2482,6 +2507,7 @@ namespace AgentDockStandalone {
                 AddPending(pane, strText);
                 if (mblnLive) vwLive.ScrollToBottom();   // what you just said, at the bottom (Story 6886)
                 mactStatus("Sent to " + pane.Text + ".");
+                if (strText.TrimStart().StartsWith("/")) cMenuLog.Write("ENTER pressed for " + strText.Trim() + " live=" + mblnLive);
                 if (strText.TrimStart().StartsWith("/") && mblnLive) {
                     StartCmdScreen(pane, strText);
                     mactStatus(mblnCmdQueued

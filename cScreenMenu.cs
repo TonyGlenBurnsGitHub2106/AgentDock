@@ -141,9 +141,21 @@ namespace AgentDockStandalone {
             @"(^|[\s\u00B7])(esc|enter|space|tab|shift\+tab|ctrl\+[a-z]|[\u2190-\u2193/]+)\s+to(\s|$)",
             RegexOptions.IgnoreCase);
 
+        // Story 7111, for GitHub Copilot CLI (no menu of it seen yet; its question form reads
+        // "enter accept, tab next, ctrl+d decline, esc clear"): a line naming two or more keys is a
+        // key line too, whatever joins them.
+        private static readonly Regex RX_KEY_NAME = new Regex(
+            @"(^|[\s\u00B7\u2022,|(])(esc|escape|enter|return|tab|space|shift\+tab|ctrl\+[a-z]|[\u2190-\u2193]+|[\u2190-\u2193]/[\u2190-\u2193])(?=$|[\s,|)\u00B7\u2022])",
+            RegexOptions.IgnoreCase);
+
+        private static readonly Regex RX_ESC_ENTER = new Regex(@"(^|[^a-z])(esc|escape|enter|return)([^a-z]|$)", RegexOptions.IgnoreCase);
+
         private static bool IsHint(string astr) {
             string s = astr.ToLowerInvariant();
             if (s.IndexOf("esc to interrupt") >= 0) return false;
+            // ... and one of them is Esc or Enter: every menu offers one, and an idle footer such as
+            // "(shift+tab to cycle) . <- for agents" does not.
+            if (RX_KEY_NAME.Matches(s).Count >= 2 && RX_ESC_ENTER.IsMatch(s)) return true;
             return RX_KEY_TO.IsMatch(s) || s.IndexOf("to navigate") >= 0
                 || s.IndexOf("enter accept") >= 0 || s.IndexOf("esc cancel") >= 0 || s.IndexOf("to select") >= 0
                 || (s.IndexOf("to switch") >= 0 && s.IndexOf(CH_DOT) >= 0);
@@ -167,7 +179,10 @@ namespace AgentDockStandalone {
             string t = at.Trim();
             if (t.Length == 0) return false;
             char c = t[0];
-            return c == (char)0x256D || c == (char)0x2570 || c == (char)0x250C || c == (char)0x2514;
+            // Copilot CLI draws its box with half blocks: a top edge of U+257B then U+2584s, a bottom
+            // edge of U+2579 then U+2580s (Story 7111).
+            return c == (char)0x256D || c == (char)0x2570 || c == (char)0x250C || c == (char)0x2514
+                || c == (char)0x257B || c == (char)0x2579 || c == (char)0x2584 || c == (char)0x2580;
         }
 
         private static int Indent(string astr) {
@@ -183,6 +198,39 @@ namespace AgentDockStandalone {
             if (Indent(at) > 1) return false;
             string t = at.Trim();
             return t.Length > 2 && (t[0] == CH_CURSOR || t[0] == '>') && t.Substring(1).TrimStart().StartsWith("/");
+        }
+
+        // A menu this reader cannot read row by row (a GitHub Copilot CLI screen whose shape is not
+        // known yet): the lines between the rule (or the command's echo) above its key line and that
+        // key line, with box borders taken off, and its keys. Shown as a card the arrows, Enter and
+        // Esc work, rather than nothing. Null when the screen has no key line.
+        public bool IsLoose;
+
+        public static cScreenMenu ParseLoose(string[] aastrLines, string astrCommand) {
+            if (aastrLines == null) return null;
+            string[] a = new string[aastrLines.Length];
+            for (int i = 0; i < a.Length; i++) a[i] = Unframe((aastrLines[i] ?? "").TrimEnd());
+            int intFoot = -1, intSeen = 0;
+            for (int i = a.Length - 1; i >= 0 && intSeen < 6; i--) {
+                if (a[i].Trim().Length == 0) continue;
+                intSeen++;
+                if (IsHint(a[i])) { intFoot = i; break; }
+            }
+            if (intFoot < 0) return null;
+            int intTop = intFoot;
+            while (intTop > 0 && !IsRule(a[intTop - 1]) && !IsEcho(a[intTop - 1]) && intFoot - intTop < 30) intTop--;
+            cScreenMenu m = new cScreenMenu();
+            m.IsLoose = true;
+            m.Command = (astrCommand ?? "").Trim();
+            ReadHints(a[intFoot].Trim(), m.Hints);
+            for (int i = intTop; i < intFoot; i++) {
+                string t = a[i].Trim().Trim((char)0x2502, (char)0x2503, (char)0x256D, (char)0x256E, (char)0x2570, (char)0x256F,
+                    (char)0x2584, (char)0x2580, (char)0x257B, (char)0x2579).Trim();
+                if (t.Length == 0 || IsRule(t)) continue;
+                if (m.Title.Length == 0) m.Title = t; else m.Lines.Add(t);
+            }
+            if (m.Title.Length == 0) return null;
+            return m;
         }
 
         // The command of the last echo on the screen ("/resume"), or "" when none shows.
@@ -219,7 +267,8 @@ namespace AgentDockStandalone {
                 string strUp = a[intFootTop - 1];
                 if (strUp.Trim().Length == 0 || strUp.IndexOf(CH_CURSOR) >= 0 || IsRule(strUp)) break;
                 bool blnSameIndent = Indent(strUp) == Indent(a[intFootTop]);
-                if (blnSameIndent && strUp.IndexOf(" " + CH_DOT + " ") >= 0) intFootTop--;
+                if (blnSameIndent && (strUp.IndexOf(" " + CH_DOT + " ") >= 0 || strUp.IndexOf(" " + (char)0x2022 + " ") >= 0
+                    || (strUp.IndexOf(", ") >= 0 && RX_KEY_NAME.IsMatch(strUp.ToLowerInvariant())))) intFootTop--;
                 else break;
             }
             // The menu starts under the rule (or the command's echo) above it.
@@ -347,7 +396,7 @@ namespace AgentDockStandalone {
         // "space to preview . enter to resume . esc to close" (Claude Code) or
         // "select . enter accept . esc cancel" (Copilot CLI): one hint per part.
         private static void ReadHints(string astrFoot, List<cScreenMenuHint> alst) {
-            foreach (string p in astrFoot.Split(CH_DOT)) {
+            foreach (string p in astrFoot.Split(new char[] { CH_DOT, (char)0x2022, ',' })) {
                 string s = p.Trim();
                 if (s.Length == 0) continue;
                 cScreenMenuHint h = new cScreenMenuHint();
@@ -356,13 +405,20 @@ namespace AgentDockStandalone {
                 else {
                     int intSp = s.IndexOf(' ');
                     string strKey = intSp > 0 ? s.Substring(0, intSp) : s;
-                    if (KeySend(strKey) != null || strKey.IndexOf('/') > 0) { h.Keys = strKey; h.Words = intSp > 0 ? s.Substring(intSp + 1).Trim() : ""; }
+                    if (KeySend(strKey) != null || strKey.IndexOf('/') > 0 || IsArrows(strKey)) { h.Keys = strKey; h.Words = intSp > 0 ? s.Substring(intSp + 1).Trim() : ""; }
                     else { h.Keys = ""; h.Words = s; }
                 }
                 h.Send = KeySend(h.Keys);
                 h.Keys = KeyWords(h.Keys);
                 alst.Add(h);
             }
+        }
+
+        // "U+2191U+2193", "U+2190/U+2192": arrow keys named in a key line.
+        private static bool IsArrows(string astr) {
+            if (String.IsNullOrEmpty(astr)) return false;
+            foreach (char c in astr) if ((c < (char)0x2190 || c > (char)0x2193) && c != '/') return false;
+            return true;
         }
 
         // What to type for a key named in a hint, or null when a click should not press it.
