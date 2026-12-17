@@ -1795,6 +1795,24 @@ namespace AgentDockStandalone {
             }
         }
 
+        // Story 7111 diagnostics: where an arrow, Esc or Enter pressed in the dock lands (the
+        // control with the keyboard), to config\menu-log.txt.
+        [System.Runtime.InteropServices.DllImport("user32.dll", EntryPoint = "GetFocus")]
+        private static extern IntPtr GetFocusWindow();
+
+        protected override bool ProcessCmdKey(ref Message msg, Keys keyData) {
+            Keys k = keyData & Keys.KeyCode;
+            if (k == Keys.Up || k == Keys.Down || k == Keys.Escape || k == Keys.Enter) {
+                IntPtr hFocus = GetFocusWindow();
+                Control c = hFocus == IntPtr.Zero ? null : Control.FromHandle(hFocus);
+                System.Text.StringBuilder sbClass = new System.Text.StringBuilder(128);
+                if (hFocus != IntPtr.Zero) Win32.GetClassName(hFocus, sbClass, 128);
+                cMenuLog.Write("DOCK KEY " + keyData + ", keyboard in " + (c != null ? c.GetType().Name : "window " + sbClass)
+                    + (c != null && c.Parent != null ? " (in " + c.Parent.GetType().Name + ")" : ""));
+            }
+            return base.ProcessCmdKey(ref msg, keyData);
+        }
+
         private void CloseActivePane() {
             Form pane = mPanes.CurrentPane();
             if (pane == null && this.MdiChildren != null && this.MdiChildren.Length == 1)

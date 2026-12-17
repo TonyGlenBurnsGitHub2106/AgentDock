@@ -1272,6 +1272,12 @@ namespace AgentDockStandalone {
 
         protected override void OnMouseUp(MouseEventArgs e) {
             base.OnMouseUp(e);
+            if (mstrAsking != null) {
+                ChoiceHit hLog = e.Button == MouseButtons.Left ? ChoiceAt(e.Location) : null;
+                cMenuLog.Write("MOUSE " + e.Button + " up at " + e.X + "," + e.Y + " in the conversation: "
+                    + (hLog != null ? "on choice " + hLog.Index : mrcAsking.Contains(e.Location) ? "on the note" : "on no choice")
+                    + " (" + mlstChoiceHits.Count + " choices known)");
+            }
             if (mScreenMenu != null) {
                 cScreenMenuCard.Hit hm = e.Button == MouseButtons.Left ? MenuHitAt(e.Location) : null;
                 if (hm != null && hm.Row >= 0 && MenuRowClicked != null) MenuRowClicked(hm.Row);

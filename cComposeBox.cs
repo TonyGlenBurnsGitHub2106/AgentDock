@@ -847,6 +847,8 @@ namespace AgentDockStandalone {
 
         private void PickMenuRow(int aintRow) {
             fAgentAbsorbedTerminal pane = MenuPane();
+            cMenuLog.Write("PICK row " + aintRow + ": pane " + (pane == null ? "none" : pane.Text) + ", picking " + mblnMenuPicking
+                + ", cursor " + (mMenuNow == null ? -9 : mMenuNow.CursorIndex));
             cScreenMenu menu = mMenuNow;
             if (pane == null || menu == null || mblnMenuPicking || aintRow < 0 || aintRow >= menu.Rows.Count) return;
             int intCursor = menu.CursorIndex;
@@ -916,6 +918,7 @@ namespace AgentDockStandalone {
 
         // A key cap under the menu clicked (Story 7111): Esc, Enter, Space, Ctrl+A ... go to the pane.
         private void PressMenuKey(string astrSend) {
+            cMenuLog.Write("NOTE clicked: Esc to the menu");
             fAgentAbsorbedTerminal pane = MenuPane();
             if (pane == null || String.IsNullOrEmpty(astrSend) || mblnMenuPicking) return;
             txtPrompt.Focus();
@@ -949,9 +952,10 @@ namespace AgentDockStandalone {
             fAgentAbsorbedTerminal pane = mfncTarget();
             if (pane == null || pane.IsDisposed || pane.AbsorbedHwnd != (blnQuestion ? mhwndQuestionKeys : mhwndCmdScreen)) { EndCmdScreen(); return false; }
             string strCode = e.KeyCode == Keys.Space ? " " : cConsoleInput.KeyCode(e.KeyData);
-            if (strCode == null) return false;
+            if (strCode == null) { cMenuLog.Write("KEY " + e.KeyData + ": no code for it"); return false; }
             if (blnQuestion && (e.KeyCode == Keys.Enter || e.KeyCode == Keys.Space)) vwLive.NoteQuestionKey();   // Story 6886
             string strProblem = cConsoleInput.PressKeys(pane.AbsorbedHwnd, strCode);
+            cMenuLog.Write("KEY " + e.KeyData + " sent to the pane: " + (strProblem ?? "ok"));
             if (strProblem != null) mactStatus("Not sent: " + strProblem);
             e.SuppressKeyPress = true;
             e.Handled = true;
@@ -1763,6 +1767,7 @@ namespace AgentDockStandalone {
         // A choice clicked in the conversation (Story 6886): the keys that move the terminal's
         // cursor to it, then Enter (Space in a pick more than one list), sent one at a time.
         private void PickByClick(cQuestionItem ait, int aintIndex) {
+            cMenuLog.Write("CLICK choice " + aintIndex + " (mark " + (ait == null ? "-" : ait.Mark) + ", cmdScreen " + mblnCmdScreen + ", menu " + (mMenuNow != null) + ")");
             // Story 7111: a command's menu, drawn as a question.
             if (mblnCmdScreen && mMenuNow != null && ait != null && ait.Mark == "/") {
                 if (aintIndex >= 0 && aintIndex < mlstMenuRowOf.Count) PickMenuRow(mlstMenuRowOf[aintIndex]);
@@ -1994,6 +1999,11 @@ namespace AgentDockStandalone {
         }
 
         private void Prompt_KeyDown(object sender, KeyEventArgs e) {
+            if (mblnCmdScreen || mblnCmdWatch) {
+                Keys k = e.KeyCode;
+                if (k == Keys.Up || k == Keys.Down || k == Keys.Escape || k == Keys.Enter || k == Keys.Space || k == Keys.Tab)
+                    cMenuLog.Write("KEY " + e.KeyData + " in the box (text " + txtPrompt.TextLength + " chars, menu " + (mMenuNow != null) + ", cmdScreen " + mblnCmdScreen + ")");
+            }
             if (SlashKey(e)) return;
             if (CmdScreenKey(e)) return;
             // Story 7111 (asked: "ESC does not work in that mode ... Esc should send esc to the
@@ -2564,6 +2574,7 @@ namespace AgentDockStandalone {
                 return;
             }
             string strProblem = cConsoleInput.ClearScreen(pane.AbsorbedHwnd);
+            cMenuLog.Write("CLEAR SCREEN [" + pane.Text + "]: " + (strProblem ?? "ok"));
             // The conversation above the text empties too (Tony: "Clear screen is not clearing the
             // upper screen"): from now on it shows only what is said after this clear.
             List<cHistoryEntry> lstNow = mblnLive && mfrmLivePane == pane ? mlstLiveRaw : null;
