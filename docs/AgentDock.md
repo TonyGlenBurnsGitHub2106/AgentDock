@@ -213,12 +213,13 @@ to the end).
   row the agent's cursor is on lit, check marks in green, and the keys it takes as small key caps.
   **Click a row to pick it** (the dock moves the agent's cursor there and presses Enter; in a menu
   with no Enter, such as `/skills`, it only moves there). **Click a key cap** (Esc, Ctrl+A ...) to
-  press it. While the box is empty, the **arrows, Enter, Esc, Tab and Space** go to the terminal
-  too. Once the menu closes, the conversation comes back by itself and the agent's one-line answer
-  ("Resume cancelled") shows in the status bar. A command that answers in text (`/output-style`)
-  shows that text in a card. A screen the dock cannot read as a menu is shown as the terminal's
-  own lines, as before. Start typing in the box, or pick another pane, and the conversation comes
-  back.
+  press it. Once the menu closes, the conversation comes back by itself and the agent's one-line
+  answer ("Resume cancelled") shows in the status bar. A command that answers in text
+  (`/output-style`) shows that text in a card. **Sent to a pane that is working**, the command
+  waits in the agent's queue: the conversation stays, the status bar says so, and the card appears
+  by itself when the agent finishes and the menu opens. A command that starts the agent working
+  (`/review`, a skill) simply shows in the conversation. The terminal's raw lines are never shown
+  for a command. Start typing in the box, or pick another pane, and the conversation comes back.
 - **Shift+Enter** starts a new line. A prompt with several lines reaches the agent as one prompt.
 - **Up** on the first line brings back earlier prompts, newest first. **Down** goes forward again,
   back to what you were writing. With Claude Code in the pane, these are every prompt that pane's
@@ -370,7 +371,7 @@ administrator can only be reached while the dock itself runs as administrator.
 **Settings -> Conversation Panes** hides every terminal and shows each one as its conversation
 instead: one conversation pane per terminal, in the dock's pane order. Turning them on unticks **Show Compose Box**, and ticking Show Compose Box turns them off. Each has its own text box,
 Send, Popup Answer, Copy, Clear Screen and Keys, and sends only to its own terminal. Its header shows the
-pane's number and name on its tab's color and **Thinking...** or **Idle**, and has these buttons:
+pane's number and name on its tab's color and **Thinking...** or **Idle**. The pane you are working in has a bright orange frame and a marker before its name. Its header has these buttons:
 
 - **Theme**: that pane's own colors, bubbles and fonts, Use Global, and the Palette (a right-click
   on the header opens the same menu).

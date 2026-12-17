@@ -134,10 +134,17 @@ namespace AgentDockStandalone {
             return astr;
         }
 
+        // A key named and what it does: "esc to close", "ctrl+a to show all". The line may end
+        // anywhere, even between "esc to" and "close" (a pane of 62 columns did exactly that, and
+        // no menu was found), so "to" may end the line.
+        private static readonly Regex RX_KEY_TO = new Regex(
+            @"(^|[\s\u00B7])(esc|enter|space|tab|shift\+tab|ctrl\+[a-z]|[\u2190-\u2193/]+)\s+to(\s|$)",
+            RegexOptions.IgnoreCase);
+
         private static bool IsHint(string astr) {
             string s = astr.ToLowerInvariant();
             if (s.IndexOf("esc to interrupt") >= 0) return false;
-            return s.IndexOf("esc to ") >= 0 || s.IndexOf("enter to ") >= 0 || s.IndexOf("to navigate") >= 0
+            return RX_KEY_TO.IsMatch(s) || s.IndexOf("to navigate") >= 0
                 || s.IndexOf("enter accept") >= 0 || s.IndexOf("esc cancel") >= 0 || s.IndexOf("to select") >= 0
                 || (s.IndexOf("to switch") >= 0 && s.IndexOf(CH_DOT) >= 0);
         }
@@ -187,6 +194,10 @@ namespace AgentDockStandalone {
                 if (IsHint(a[i])) { intFoot = i; break; }
             }
             if (intFoot < 0) return null;
+            // The rest of a wrapped key line under it ("close"): lines at its indent, to the end.
+            int intFootEnd = intFoot;
+            while (intFootEnd + 1 < a.Length && a[intFootEnd + 1].Trim().Length > 0 && !IsRule(a[intFootEnd + 1])
+                   && Indent(a[intFootEnd + 1]) == Indent(a[intFoot])) intFootEnd++;
             // A narrow pane wraps the keys over several lines, and a piece ("projects . ctrl+b to
             // only show current") may name no key word itself: a line at the key line's indent
             // holding a separator dot belongs to it too.
@@ -195,7 +206,7 @@ namespace AgentDockStandalone {
                 string strUp = a[intFootTop - 1];
                 if (strUp.Trim().Length == 0 || strUp.IndexOf(CH_CURSOR) >= 0 || IsRule(strUp)) break;
                 bool blnSameIndent = Indent(strUp) == Indent(a[intFootTop]);
-                if (IsHint(strUp) || (blnSameIndent && strUp.IndexOf(" " + CH_DOT + " ") >= 0)) intFootTop--;
+                if (blnSameIndent && strUp.IndexOf(" " + CH_DOT + " ") >= 0) intFootTop--;
                 else break;
             }
             // The menu starts under the rule (or the command's echo) above it.
@@ -211,7 +222,7 @@ namespace AgentDockStandalone {
 
             cScreenMenu m = new cScreenMenu();
             StringBuilder sbFoot = new StringBuilder();
-            for (int i = intFootTop; i <= intFoot; i++) sbFoot.Append(' ').Append(a[i].Trim());
+            for (int i = intFootTop; i <= intFootEnd; i++) sbFoot.Append(' ').Append(a[i].Trim());
             ReadHints(sbFoot.ToString(), m.Hints);
 
             int b = Indent(lst[0]);

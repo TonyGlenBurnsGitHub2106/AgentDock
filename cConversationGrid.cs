@@ -85,6 +85,7 @@ namespace AgentDockStandalone {
                 mlstCards[i].Number = i + 1;
                 mlstCards[i].RefreshHeader();
             }
+            KeepOneActive();
         }
 
         // A new set of panes (or a new order). A pane that is still there keeps its conversation
@@ -152,7 +153,22 @@ namespace AgentDockStandalone {
             card.ThemeMenuWanted += delegate(cComposeBox c, Control ctl, Point pt) { if (mactThemeMenu != null) mactThemeMenu(c, ctl, pt); };
             // Cascade: the one you work in comes to the front.
             card.Enter += delegate { if (mPanes.Tiling == cPaneArranger.CNST_TILE_CASCADE) card.BringToFront(); };
+            card.Enter += delegate { SetActive(card); };      // Story 7111: the card in use is marked
             return card;
+        }
+
+        // Marks the card you are working in (a bright frame and a marker before its name), and only it.
+        private void SetActive(cComposeBox acard) {
+            foreach (cComposeBox c in mlstCards) c.ActiveCard = c == acard;
+            if (acard != null) mPanes.SetCurrentPane(acard.Pane);
+        }
+
+        private void KeepOneActive() {
+            foreach (cComposeBox c in mlstCards) if (c.ActiveCard) return;
+            Form frmCurrent = mPanes.CurrentPane();
+            cComposeBox card = frmCurrent == null ? null : CardFor(frmCurrent);
+            if (card == null && mlstCards.Count > 0) card = mlstCards[0];
+            if (card != null) card.ActiveCard = true;
         }
 
         private void RemoveAll() {

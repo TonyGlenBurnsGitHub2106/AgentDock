@@ -245,7 +245,7 @@ namespace AgentDockStandalone {
                 // Under the card: how to work it.
                 string strHow = m.IsResult
                     ? "Type in the box below to go back to the conversation."
-                    : "Click a row to pick it. While the box below is empty, the arrows, Enter, Esc, Tab and Space go to the pane. Typing in the box brings the conversation back.";
+                    : "Click a row to choose it. Click Esc to close the menu.";
                 y = Para(g, ablnPaint, strHow, fntSmall, clrQuiet, x0 + 4, y, w - 8, adintDy, tffWrap);
                 return ablnPaint ? y - aarea.Y : (intCard << 16 | Math.Min(0xFFFF, y - aarea.Y));
             }

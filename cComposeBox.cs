@@ -323,9 +323,10 @@ namespace AgentDockStandalone {
                 if (mintTicks % CNST_STATE_EVERY_TICKS == 0) CheckAgentState();
                 if (mintTicks % CNST_MENU_EVERY_TICKS == 1) { CheckScreenQuestion(); CheckMenu(); }
                 // Story 7111: a command's menu can change by itself (a list still loading).
-                if (mblnCmdScreen && mintTicks % 2 == 0 && !tmrCmdRead.Enabled && !mblnMenuPicking) {
+                if ((mblnCmdScreen || mblnCmdWatch) && mintTicks % 2 == 0 && !tmrCmdRead.Enabled && !mblnMenuPicking) {
                     fAgentAbsorbedTerminal paneCmd = mfncTarget();
-                    if (paneCmd != null && !paneCmd.IsDisposed && paneCmd.AbsorbedHwnd == mhwndCmdScreen) ShowCmdScreen(paneCmd);
+                    if (mblnCmdScreen && paneCmd != null && !paneCmd.IsDisposed && paneCmd.AbsorbedHwnd == mhwndCmdScreen) ShowCmdScreen(paneCmd);
+                    else if (mblnCmdWatch) WatchCmd(paneCmd);
                 }
             };
             cboTarget.MouseEnter += delegate { SampleTabColors(); };
@@ -551,25 +552,81 @@ namespace AgentDockStandalone {
         // tick and after every key, and while the box is empty the arrows, Enter, Esc and Tab go to
         // the terminal, so a pick is made right there. Typing in the box, or picking another pane,
         // brings the conversation back.
-        private bool   mblnCmdScreen;
+        //
+        // Story 7111, round three (asked: "When I send slash review, I get an absurd message saying
+        // 'while the box is empty, the arrows ... go to it.' ... I have no idea what those arrows move
+        // to or how to resume from an invisible list"): the pane was busy, so the agent QUEUED the
+        // command and drew no menu, and the view still swapped the conversation for the terminal's
+        // lines. Now a sent command is only WATCHED (mblnCmdWatch): the conversation stays, and the
+        // view changes only when the command's menu (or its one-line answer) is really on the screen.
+        // Sent to a busy pane, the watch waits until the agent finishes and the menu opens. A command
+        // that starts the agent working (/review, a skill) ends the watch. The terminal's raw lines
+        // are never shown for a command any more.
+        private bool     mblnCmdScreen;          // the view shows the command's menu or answer
+        private bool     mblnCmdWatch;           // a command was sent: watching the screen for its menu
+        private bool     mblnCmdQueued;          // the pane was busy when it was sent
+        private DateTime mdtCmdSent;
+        private DateTime mdtCmdIdleSince = DateTime.MinValue;
         private IntPtr mhwndCmdScreen = IntPtr.Zero;
         private string mstrCmdSent = "";
         private readonly Timer tmrCmdRead = new Timer();
+        private const int CNST_CMD_IDLE_SECONDS = 6;     // idle this long with no menu: the watch ends
 
         private void StartCmdScreen(fAgentAbsorbedTerminal apane, string astrCommand) {
             if (!mblnLive || apane == null || apane.IsDisposed) return;
-            mblnCmdScreen  = true;
-            mhwndCmdScreen = apane.AbsorbedHwnd;
-            mstrCmdSent    = (astrCommand ?? "").Trim();
+            if (mblnCmdScreen) EndCmdScreen();
+            mblnCmdScreen   = false;
+            mblnCmdWatch    = true;
+            mblnCmdQueued   = PaneBusy(apane.AbsorbedHwnd);
+            mhwndCmdScreen  = apane.AbsorbedHwnd;
+            mstrCmdSent     = (astrCommand ?? "").Trim();
+            mdtCmdSent      = DateTime.Now;
+            mdtCmdIdleSince = DateTime.MinValue;
             mblnCmdMenuSeen = false;
             mintCmdMenuMisses = 0;
-            ShowCmdScreen(apane);
             // The agent takes a moment to draw what the command shows.
             ReadCmdScreenSoon(400);
         }
 
+        private bool PaneBusy(IntPtr ahwnd) {
+            int intState;
+            return mdicPaneState.TryGetValue(ahwnd, out intState) && intState == 1;
+        }
+
+        // Reads the screen while a command is watched. Its menu takes over the view; so does its
+        // one-line answer, when it came at once from an idle pane. A busy pane is waited for.
+        private void WatchCmd(fAgentAbsorbedTerminal apane) {
+            if (!mblnCmdWatch || mblnCmdScreen) return;
+            if (apane == null || apane.IsDisposed || apane.AbsorbedHwnd != mhwndCmdScreen) { mblnCmdWatch = false; return; }
+            string[] astrLines = null;
+            try { astrLines = cConsoleInput.ReadScreen(apane.AbsorbedHwnd); } catch (Exception) { }
+            cScreenMenu menu = null;
+            try { menu = cScreenMenu.Parse(astrLines, mstrCmdSent); } catch (Exception) { }
+            if (menu != null && !menu.IsResult && !PaneIsClaude(apane) && (menu.Rows.Count < 2 || menu.CursorIndex < 0)) menu = null;
+            bool blnBusy  = PaneBusy(apane.AbsorbedHwnd);
+            bool blnFresh = !mblnCmdQueued && !blnBusy && (DateTime.Now - mdtCmdSent).TotalSeconds < 8;
+            if (menu != null && (!menu.IsResult || blnFresh)) {
+                mblnCmdScreen = true;
+                mblnCmdWatch  = false;
+                ShowCmdScreen(apane);
+                if (!menu.IsResult) mactStatus("Click a row in the " + mstrCmdSent + " menu to choose it, or click Esc under it to close it.");
+                return;
+            }
+            if (blnBusy) {
+                // Sent to a busy pane: wait for it (half an hour at most). Sent to an idle pane and
+                // the agent started working: the command was a prompt (/review), nothing to show.
+                if (!mblnCmdQueued || (DateTime.Now - mdtCmdSent).TotalMinutes > 30) mblnCmdWatch = false;
+                mdtCmdIdleSince = DateTime.MinValue;
+                return;
+            }
+            if (mdtCmdIdleSince == DateTime.MinValue) mdtCmdIdleSince = DateTime.Now;
+            if ((DateTime.Now - mdtCmdIdleSince).TotalSeconds > CNST_CMD_IDLE_SECONDS) { mblnCmdWatch = false; return; }
+            if ((DateTime.Now - mdtCmdSent).TotalSeconds < 4) ReadCmdScreenSoon(500);
+        }
+
         private void EndCmdScreen() {
             if (!mblnCmdScreen) return;
+            mblnCmdWatch  = false;
             mblnCmdScreen = false;
             tmrCmdRead.Stop();
             mstrLiveStamp = null;
@@ -614,8 +671,8 @@ namespace AgentDockStandalone {
                 return;
             }
             if (menu != null) { vwLive.SetScreenMenu(menu); return; }
-            vwLive.SetScreen("You sent " + mstrCmdSent + ". The terminal shows this now. While the box below is empty, "
-                + "the arrows, Enter, Esc, Tab and Space go to it. Typing in the box brings the conversation back.", astrLines);
+            // Nothing the dock can draw: the conversation, never the terminal's raw lines.
+            EndCmdScreen();
         }
 
         // A row of a command's menu clicked (Story 7111): the arrows that move the agent's cursor to
@@ -1106,6 +1163,7 @@ namespace AgentDockStandalone {
             pnlLeft.BackColor     = this.BackColor;
             pnlRight.BackColor    = this.BackColor;
             pnlLabelRow.BackColor = this.BackColor;
+            if (IsCard && mblnActiveCard) this.BackColor = CLR_ACTIVE_CARD;   // Story 7111: the frame of the card in use
             txtPrompt.BackColor   = blnSys ? SystemColors.Window : aTheme.InputBack;
             txtPrompt.ForeColor   = blnSys ? SystemColors.WindowText : aTheme.InputFore;
             txtPrompt.MenuTheme   = aTheme;   // Story 7074: the right-click menu in the same colors
@@ -1812,6 +1870,7 @@ namespace AgentDockStandalone {
                 tmrCmdRead.Stop();
                 fAgentAbsorbedTerminal pane = mfncTarget();
                 if (mblnCmdScreen && pane != null && !pane.IsDisposed && pane.AbsorbedHwnd == mhwndCmdScreen) ShowCmdScreen(pane);
+                else if (mblnCmdWatch) WatchCmd(pane);
                 else if (QuestionKeysOn()) ReadQuestionCursor(pane);
             };
             txtPrompt.Leave      += delegate { HideSlash(); };
@@ -2220,7 +2279,9 @@ namespace AgentDockStandalone {
                 mactStatus("Sent to " + pane.Text + ".");
                 if (strText.TrimStart().StartsWith("/") && mblnLive) {
                     StartCmdScreen(pane, strText);
-                    mactStatus("Sent " + strText.Trim() + " to " + pane.Text + ". Its screen shows above: the arrows, Enter, Esc and Tab go to it.");
+                    mactStatus(mblnCmdQueued
+                        ? pane.Text + " is working. " + strText.Trim() + " waits in its queue, and its menu shows here when it opens."
+                        : "Sent " + strText.Trim() + " to " + pane.Text + ".");
                 }
             };
             t.Start();
@@ -2473,13 +2534,30 @@ namespace AgentDockStandalone {
             }
             // Use Global only shows while the pane has a look of its own.
             mblnGlobalWanted = !cPaneThemes.FollowsGlobal(mfrmPane.AbsorbedHwnd);
-            string strTitle = (mintNumber > 0 ? mintNumber + ". " : "") + (mfrmPane.IsDisposed ? "" : mfrmPane.Text);
+            string strTitle = (mblnActiveCard ? CNST_ACTIVE_MARK : "") + (mintNumber > 0 ? mintNumber + ". " : "") + (mfrmPane.IsDisposed ? "" : mfrmPane.Text);
             if (lblHeader.Text != strTitle) lblHeader.Text = strTitle;
             lblState.Visible   = mintCardState >= 0;
             lblState.Text      = StateWords(mintCardState);
             lblState.BackColor = StateColor(mintCardState);
             lblState.ForeColor = Color.Black;
             FitHeader();
+        }
+
+        // Story 7111 (asked: "It is unclear on which terminal is selected now. I see a list of three
+        // and don't know the context."): the conversation pane you are working in wears a bright
+        // frame and a marker before its name. The grid sets it (cConversationGrid.SetActive).
+        private static readonly Color CLR_ACTIVE_CARD = Color.FromArgb(245, 158, 11);
+        private static readonly string CNST_ACTIVE_MARK = ((char)0x25B6).ToString() + " ";
+        private bool mblnActiveCard;
+
+        public bool ActiveCard {
+            get { return mblnActiveCard; }
+            set {
+                if (value == mblnActiveCard || !IsCard) return;
+                mblnActiveCard = value;
+                this.BackColor = value ? CLR_ACTIVE_CARD : (mTheme.IsSystem ? SystemColors.Control : mTheme.Back);
+                PaintHeader();
+            }
         }
 
         // Called by the dock about once a second: the pane's title and tab color may have changed.
