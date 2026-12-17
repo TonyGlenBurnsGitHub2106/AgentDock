@@ -1103,6 +1103,9 @@ namespace AgentDockStandalone {
                     mdi.Visible = false;
                     Win32.SendMessage(this.Handle, CNST_WM_SETREDRAW, new IntPtr(1), IntPtr.Zero);
                     this.Refresh();
+                    // Story 7111: the terminal taken in while the panes area is hidden gets a real
+                    // size now (cPaneArranger.ClientArea), not the scrap it was tiled into.
+                    if (mPanes != null) mPanes.ReTile();
                 }
             }
         }

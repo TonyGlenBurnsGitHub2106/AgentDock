@@ -217,7 +217,7 @@ to the end).
   shows every project) go to the menu too. Once the menu closes, the conversation comes back by
   itself and the status bar says what you chose. A menu open in the pane shows this way however it
   was opened (even typed in the terminal), and while one is open the dock types nothing into the pane:
-  choose from it or close it, then send again. **Esc with an empty box always goes to the pane** (it
+  choose from it or close it, then send again. **Esc clears the box, then goes to the pane** (it
   closes a menu or a search, and stops a working agent, as in the terminal). In GitHub Copilot CLI, a
   menu the dock cannot read row by row still shows as a card with its lines, worked with the arrow keys,
   Enter and Esc. The dock keeps a short log of these steps in `config\menu-log.txt` (what it read on the

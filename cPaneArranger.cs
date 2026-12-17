@@ -303,6 +303,8 @@ namespace AgentDockShared {
             foreach (Control c in mfrmHost.Controls) {
                 MdiClient mc = c as MdiClient;
                 if (mc == null) continue;
+                // Visible: its own size, however small (the compose box can leave it a strip; that is
+                // the user's layout). fAgentDockMain.ShowPane re-tiles once it hides it again.
                 if (mc.Visible)
                     return new Rectangle(0, 0, mc.ClientSize.Width, mc.ClientSize.Height);
                 Size sz = mfrmHost.ClientSize;

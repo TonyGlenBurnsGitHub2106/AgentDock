@@ -2012,16 +2012,21 @@ namespace AgentDockStandalone {
             }
             if (SlashKey(e)) return;
             if (CmdScreenKey(e)) return;
-            // Story 7111 (asked: "ESC does not work in that mode ... Esc should send esc to the
-            // terminal", then "ESC key still is not sent to the terminal"): Esc goes to the pane
-            // ALWAYS, whatever is in the box (the text stays) and whatever the pane shows (a menu, a
-            // search, a working agent: there Esc stops it, as in the terminal). Only the dock's own
-            // "/" suggestion list takes the first Esc (SlashKey, above), to close itself.
+            // Story 7111 (asked: "When I escape in compose dialog, it should clear the compose dialog I
+            // am typing into, then send escape"): Esc clears the box, then goes to the pane, whatever
+            // the pane shows (a menu, a search, a working agent: there Esc stops it, as in the
+            // terminal). What was typed goes into the box's own history first (the Up list of a pane
+            // whose agent keeps no record), as a send does.
             if (e.KeyCode == Keys.Escape)
                 cMenuLog.Write("ESC reached the box (text " + txtPrompt.TextLength + " chars, quote " + chpReply.HasQuote + ", mods " + e.Modifiers + ")");
             if (e.KeyCode == Keys.Escape && !e.Control && !e.Alt && !e.Shift) {
                 fAgentAbsorbedTerminal paneEsc = mfncTarget();
                 if (paneEsc != null && !paneEsc.IsDisposed) {
+                    if (txtPrompt.TextLength > 0 && !txtPrompt.ReadOnly) {
+                        string strTyped = txtPrompt.Markdown;
+                        if (strTyped.Trim().Length > 0) Remember(strTyped);
+                        txtPrompt.Clear();
+                    }
                     string strProblem = cConsoleInput.PressKeys(paneEsc.AbsorbedHwnd, "\u001b");
                     cMenuLog.Write("ESC from the box to [" + paneEsc.Text + "]: " + (strProblem ?? "ok"));
                     mactStatus(strProblem == null ? "Sent Esc to " + paneEsc.Text + "." : "Esc not sent: " + strProblem);
@@ -2294,10 +2299,9 @@ namespace AgentDockStandalone {
                     }
                     break;
                 case Keys.Escape:
-                    mblnSlashSuppressed = true;
-                    mstrSlashClosedFor  = txtPrompt.Text;
+                    // Story 7111: Esc clears the box and goes to the pane (Prompt_KeyDown), the list too.
                     HideSlash();
-                    break;
+                    return false;
                 case Keys.Tab:
                     if (!blnRows) return false;
                     PickSlash(mfrmSlash.Selected);
