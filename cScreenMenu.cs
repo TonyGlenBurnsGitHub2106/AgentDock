@@ -330,6 +330,12 @@ namespace AgentDockStandalone {
                 }
                 bool blnCursor = c == CH_CURSOR || (c == '>' && strRest.StartsWith(" "));
                 string strText = strRest.Trim();
+                // GitHub Copilot CLI's pickers (/resume in 1.0.108, Story 7111) put the cursor a
+                // column further in than Claude Code: "   <cursor> <dot> name (main)   <dot>   1h ago".
+                if (!blnCursor && strText.Length > 1 && (strText[0] == CH_CURSOR || strText[0] == (char)0x203A) && strText[1] == ' ') {
+                    blnCursor = true;
+                    strText = strText.Substring(1).Trim();
+                }
                 if (strText.Length > 1 && (strText[0] == CH_DOWN || strText[0] == CH_UP) && RX_MORE.IsMatch(strText.Substring(1).Trim())) {
                     cScreenMenuRow more = new cScreenMenuRow();
                     more.IsMore = true;
@@ -355,12 +361,14 @@ namespace AgentDockStandalone {
                 // A check mark after the label ("Opus 5.5 <check>") is the current one.
                 int intTick = strText.IndexOf(CH_CHECK);
                 if (intTick > 0) { r.IsChecked = true; strText = strText.Remove(intTick, 1); }
+                // A status mark before the name (Copilot: a dot or circle) is not part of it.
+                strText = WithoutMark(strText.Trim());
                 string[] cols = RX_COLS.Split(strText.Trim());
                 r.Label = cols[0].Trim();
                 List<string> lstDetail = new List<string>();
                 for (int j = 1; j < cols.Length; j++) {
                     string d = cols[j].Trim().TrimEnd(CH_SUB).Trim();
-                    if (d.Length > 0) lstDetail.Add(d);
+                    if (d.Length > 0 && !IsMark(d)) lstDetail.Add(d);
                 }
                 r.Detail = String.Join("   ", lstDetail.ToArray());
                 m.Rows.Add(r);
@@ -384,6 +392,17 @@ namespace AgentDockStandalone {
                     for (int j = i + 1; j < m.Rows.Count && next == null; j++) if (!m.Rows[j].IsMore) next = m.Rows[j];
                     if (next != null && next.Detail.Length > 0) r.IsHeader = true;
                 }
+            // A table's column names over its rows (Copilot /resume: "Session  Status  Last updated
+            // Created"): the first row, three or more columns of words with no digit, not the cursor,
+            // followed by rows. Shown as nothing to pick.
+            for (int i = 0; i < m.Rows.Count; i++) {
+                cScreenMenuRow r = m.Rows[i];
+                if (r.IsMore) continue;
+                if (!r.IsCursor && r.Number == null && !r.IsChecked && i + 1 < m.Rows.Count
+                    && (r.Label + " " + r.Detail).IndexOfAny("0123456789".ToCharArray()) < 0
+                    && RX_COLS.Split((r.Label + "   " + r.Detail).Trim()).Length >= 3) r.IsHeader = true;
+                break;
+            }
             // Two cursors (/memory marks a setting with the same glyph): the last is the cursor.
             int intLast = -1;
             for (int i = 0; i < m.Rows.Count; i++) if (m.Rows[i].IsCursor) intLast = i;
@@ -412,6 +431,20 @@ namespace AgentDockStandalone {
                 h.Keys = KeyWords(h.Keys);
                 alst.Add(h);
             }
+        }
+
+        // A one-character status mark (a dot, a circle, a star, a square) that is not a word.
+        private static bool IsMark(string astr) {
+            if (astr == null || astr.Length != 1) return false;
+            char c = astr[0];
+            return (c >= (char)0x25A0 && c <= (char)0x25FF) || (c >= (char)0x2600 && c <= (char)0x27BF)
+                || c == (char)0x2022 || c == (char)0x00B7 || c == '*';
+        }
+
+        // The name without a status mark in front of it ("<dot> x (main)" -> "x (main)").
+        private static string WithoutMark(string astr) {
+            if (astr.Length > 2 && astr[1] == ' ' && IsMark(astr.Substring(0, 1))) return astr.Substring(2).Trim();
+            return astr;
         }
 
         // "U+2191U+2193", "U+2190/U+2192": arrow keys named in a key line.
