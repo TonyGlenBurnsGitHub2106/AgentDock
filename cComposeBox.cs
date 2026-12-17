@@ -1672,15 +1672,37 @@ namespace AgentDockStandalone {
                         mactSetTarget(mfrmMenuPane); FollowTarget(); txtPrompt.Focus();
                     });
                 miSend.ToolTipText = "Send prompts to this pane.";
-                ToolStripMenuItem miClose = cFancyMenu.Item(mmnuTarget, "&Close pane", cFancyMenu.GLYPH_DELETE, cFancyMenu.TINT_DELETE, null, true,
+                ToolStripMenuItem miClose = cFancyMenu.Item(mmnuTarget, "&Close pane", cFancyMenu.GLYPH_HIDE, cFancyMenu.TINT_UNDO, null, true,
                     delegate {
                         if (mfrmMenuPane == null || mfrmMenuPane.IsDisposed) return;
                         if (PaneCloseWanted != null) PaneCloseWanted(mfrmMenuPane);
                         txtPrompt.Focus();
                     });
-                miClose.ToolTipText = "Close this pane's terminal. The dock asks first.";
+                miClose.ToolTipText = "Close this pane as Agents -> Close Active Pane does: a terminal the dock took in goes back to the desktop. The dock asks first.";
+                // Asked: "We also need a terminate pane option on right click, which does not send back
+                // to the desktop. It would be like clicking the x when not in conversation mode."
+                ToolStripMenuItem miEnd = cFancyMenu.Item(mmnuTarget, "&Terminate pane", cFancyMenu.GLYPH_DELETE, cFancyMenu.TINT_DELETE, null, true,
+                    delegate { TerminatePane(mfrmMenuPane); txtPrompt.Focus(); });
+                miEnd.ToolTipText = "Close this pane and its terminal with it, as a conversation pane's X does. The agent session in it ends. The dock asks first.";
             }
             mmnuTarget.Show(cboTarget, e.Location);
+        }
+
+        // Terminate pane: the pane and its terminal close together (CloseWithTerminal), whoever
+        // started the terminal, after asking. The same as a conversation pane's X (CloseCard).
+        private void TerminatePane(Form afrm) {
+            if (afrm == null || afrm.IsDisposed) return;
+            int intAt = mfncPanes().IndexOf(afrm);
+            string strName = (intAt >= 0 ? (intAt + 1) + ". " : "") + afrm.Text;
+            DialogResult dr = MessageBox.Show(this.FindForm(),
+                "Terminate pane: " + strName + "?\r\n\r\n"
+                + "Its terminal closes too, and the agent session in it ends. This cannot be undone.",
+                "Agent Dock", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2);
+            if (dr != DialogResult.Yes || afrm.IsDisposed) return;
+            string strText = afrm.Text;
+            fAgentAbsorbedTerminal abs = afrm as fAgentAbsorbedTerminal;
+            if (abs != null) abs.CloseWithTerminal(); else afrm.Close();
+            mactStatus("Closed " + strText + " and its terminal.");
         }
 
         // Keeps the Send to list in step with the panes and the current pane. Left alone while it

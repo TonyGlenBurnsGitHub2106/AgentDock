@@ -342,8 +342,9 @@ to the end).
 - **Send to**, under **Send**, lists the panes and shows which one the prompt goes to. It is an
   open list, not a dropdown: every pane shows at once, and one click on a pane sends there instead.
   It follows the pane you click in. A long list scrolls. **Right-click a pane** in the list for
-  **Send here** and **Close pane** (the dock asks first and names the pane, as Agents -> Close Active
-  Pane does).
+  **Send here**, **Close pane** (as Agents -> Close Active Pane: a terminal the dock took in goes back
+  to the desktop) and **Terminate pane** (the pane and its terminal close together and the agent
+  session ends, as a conversation pane's X does). Both ask first and name the pane.
   Each pane is listed by its terminal's title, so renaming a tab in Windows Terminal renames
   the pane in the list too. Each pane is shown in its tab's color, read from the tab itself
   while the dock is in front (a newly opened pane may take a couple of seconds to get its color).
