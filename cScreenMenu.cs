@@ -185,6 +185,19 @@ namespace AgentDockStandalone {
             return t.Length > 2 && (t[0] == CH_CURSOR || t[0] == '>') && t.Substring(1).TrimStart().StartsWith("/");
         }
 
+        // The command of the last echo on the screen ("/resume"), or "" when none shows.
+        public static string LastEcho(string[] aastrLines) {
+            if (aastrLines == null) return "";
+            for (int i = aastrLines.Length - 1; i >= 0; i--) {
+                string s = (aastrLines[i] ?? "").TrimEnd();
+                if (!IsEcho(s)) continue;
+                string t = s.Trim().Substring(1).Trim();
+                int intSp = t.IndexOf(' ');
+                return intSp > 0 ? t.Substring(0, intSp) : t;
+            }
+            return "";
+        }
+
         private static cScreenMenu ParseMenu(string[] a) {
             // The keys line: the lowest line naming keys, among the last few lines with text.
             int intFoot = -1, intSeen = 0;

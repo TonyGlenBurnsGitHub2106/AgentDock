@@ -215,7 +215,10 @@ to the end).
   with no Enter, such as `/skills`, it only moves there). **Click the note under it** to close the
   menu. While the box is empty the arrow keys, Enter, Esc and Ctrl+letter keys (Ctrl+A in `/resume`
   shows every project) go to the menu too. Once the menu closes, the conversation comes back by
-  itself and the status bar says what you chose. A command that answers in text
+  itself and the status bar says what you chose. A menu open in the pane shows this way however it
+  was opened (even typed in the terminal), and while one is open the dock types nothing into the pane:
+  choose from it or close it, then send again. **Esc with an empty box always goes to the pane** (it
+  closes a menu or a search, and stops a working agent, as in the terminal). A command that answers in text
   (`/output-style`) shows that text as an answer bubble. **Sent to a pane that is working**, the command
   waits in the agent's queue: the conversation stays, the status bar says so, and the card appears
   by itself when the agent finishes and the menu opens. A command that starts the agent working

@@ -336,6 +336,13 @@ namespace AgentDockStandalone {
                 if (++mintTicks % CNST_SAMPLE_EVERY_TICKS == 0) SampleTabColors();
                 if (mintTicks % CNST_STATE_EVERY_TICKS == 0) CheckAgentState();
                 if (mintTicks % CNST_MENU_EVERY_TICKS == 1) { CheckScreenQuestion(); CheckMenu(); }
+                // Story 7111: a menu open on the screen of the pane in view (typed in the terminal,
+                // left open, queued) shows as the question card.
+                if (mintTicks % CNST_MENU_EVERY_TICKS == 2 && mblnLive && !mblnCmdScreen && !mblnCmdWatch && !mblnMenuPicking
+                    && !txtPrompt.ReadOnly && txtPrompt.TextLength == 0 && !SlashOpen()) {
+                    fAgentAbsorbedTerminal paneOpen = mfncTarget();
+                    if (paneOpen != null && !IsBusyOrAsking(paneOpen)) ShowOpenMenu(paneOpen);
+                }
                 // Story 7111: a command's menu can change by itself (a list still loading).
                 if ((mblnCmdScreen || mblnCmdWatch) && mintTicks % 2 == 0 && !tmrCmdRead.Enabled && !mblnMenuPicking) {
                     fAgentAbsorbedTerminal paneCmd = mfncTarget();
@@ -601,6 +608,52 @@ namespace AgentDockStandalone {
             mstrCmdChosen   = null;
             // The agent takes a moment to draw what the command shows.
             ReadCmdScreenSoon(400);
+        }
+
+        // Story 7111, round five (asked: "I use slash resume and nothing happens ... I see Search:
+        // /resume, and at the bottom 'esc exit search'"): the menu of an earlier /resume was still
+        // open in the pane, and the next /resume was typed into ITS search box. So before anything is
+        // typed into a pane (a send, or the "/" mirroring), its screen is read: a menu open there is
+        // shown as the question card, and nothing is typed into it. And any menu open on the screen
+        // of the pane in view shows, however it got there (typed in the terminal, left open, queued).
+        private cScreenMenu OpenMenu(fAgentAbsorbedTerminal apane, out string astrCommand) {
+            astrCommand = "";
+            if (apane == null || apane.IsDisposed) return null;
+            string[] astrLines = null;
+            try { astrLines = cConsoleInput.ReadScreen(apane.AbsorbedHwnd); } catch (Exception) { }
+            if (astrLines == null) return null;
+            cScreenMenu menu = null;
+            try { menu = cScreenMenu.Parse(astrLines, ""); } catch (Exception) { }
+            if (menu == null || menu.IsResult || menu.Rows.Count == 0) return null;
+            if (!PaneIsClaude(apane) && (menu.Rows.Count < 2 || menu.CursorIndex < 0)) return null;
+            astrCommand = cScreenMenu.LastEcho(astrLines);
+            return menu;
+        }
+
+        // Shows the menu open on apane's screen. False when there is none, or a question owns it.
+        private bool ShowOpenMenu(fAgentAbsorbedTerminal apane) {
+            if (!mblnLive || apane == null || apane.IsDisposed) return false;
+            if (QuestionKeysOn() || mhwndScreenQ != IntPtr.Zero || QuestionWaitingAtEnd()) return false;
+            int intState;
+            if (mdicPaneState.TryGetValue(apane.AbsorbedHwnd, out intState) && intState == cAgentHistory.CNST_ASKING) return false;
+            string strCmd;
+            cScreenMenu menu = OpenMenu(apane, out strCmd);
+            if (menu == null) return false;
+            mblnCmdWatch    = false;
+            mblnCmdScreen   = true;
+            mhwndCmdScreen  = apane.AbsorbedHwnd;
+            mstrCmdSent     = strCmd.Length > 0 ? strCmd : "menu";
+            mblnCmdMenuSeen = false;
+            mintCmdMenuMisses = 0;
+            mstrCmdChosen   = null;
+            ShowCmdScreen(apane);
+            return mblnCmdScreen;
+        }
+
+        private bool IsBusyOrAsking(fAgentAbsorbedTerminal apane) {
+            int intState;
+            return apane != null && mdicPaneState.TryGetValue(apane.AbsorbedHwnd, out intState)
+                && (intState == 1 || intState == cAgentHistory.CNST_ASKING);
         }
 
         private bool PaneBusy(IntPtr ahwnd) {
@@ -1922,6 +1975,20 @@ namespace AgentDockStandalone {
         private void Prompt_KeyDown(object sender, KeyEventArgs e) {
             if (SlashKey(e)) return;
             if (CmdScreenKey(e)) return;
+            // Story 7111 (asked: "ESC does not work in that mode ... Esc should send esc to the
+            // terminal"): Esc in an empty box goes to the pane, whatever it shows (a menu, a search,
+            // a working agent: there Esc stops it, as in the terminal).
+            if (e.KeyCode == Keys.Escape && !e.Control && !e.Alt && !e.Shift && txtPrompt.TextLength == 0 && !chpReply.HasQuote) {
+                fAgentAbsorbedTerminal paneEsc = mfncTarget();
+                if (paneEsc != null && !paneEsc.IsDisposed) {
+                    string strProblem = cConsoleInput.PressKeys(paneEsc.AbsorbedHwnd, "\u001b");
+                    mactStatus(strProblem == null ? "Sent Esc to " + paneEsc.Text + "." : "Esc not sent: " + strProblem);
+                    e.SuppressKeyPress = true;
+                    e.Handled = true;
+                    if (mblnCmdScreen) ReadCmdScreenSoon(200);
+                    return;
+                }
+            }
             if (e.KeyCode == Keys.Enter && !e.Shift && !e.Control && !e.Alt) {
                 e.SuppressKeyPress = true;
                 Send();
@@ -1991,6 +2058,8 @@ namespace AgentDockStandalone {
                 // screen takes the keys.
                 if ((SlashOpen() || ((mblnCmdScreen || QuestionKeysOn()) && txtPrompt.TextLength == 0))
                     && (e.KeyCode == Keys.Tab || e.KeyCode == Keys.Escape)) e.IsInputKey = true;
+                // Story 7111: Esc in an empty box always reaches KeyDown (it goes to the pane).
+                if (e.KeyCode == Keys.Escape && txtPrompt.TextLength == 0) e.IsInputKey = true;
             };
             tmrCmdRead.Tick += delegate {
                 tmrCmdRead.Stop();
@@ -2037,6 +2106,10 @@ namespace AgentDockStandalone {
         private void MirrorSlash() {
             fAgentAbsorbedTerminal pane = mfncTarget();
             if (pane == null || pane.IsDisposed || !SlashText() || txtPrompt.ReadOnly) return;
+            // Story 7111: never type into a pane whose screen holds a menu (it would search it).
+            if (mblnCmdScreen && pane.AbsorbedHwnd == mhwndCmdScreen) { ShowLocalSlash(); return; }
+            string strOpenCmd;
+            if (!mblnSlashMirrored && OpenMenu(pane, out strOpenCmd) != null) { ShowLocalSlash(); return; }
             IntPtr hwnd = pane.AbsorbedHwnd;
             string s = txtPrompt.Text;
             if (!mblnSlashMirrored || hwnd != mhwndSlashMirror || s != mstrSlashMirrored) {
@@ -2349,6 +2422,12 @@ namespace AgentDockStandalone {
                 return;
             }
             IntPtr hwnd = pane.AbsorbedHwnd;
+            // Story 7111: a menu open in the pane takes what is typed as its search. Show it instead.
+            if (!ablnNow && mblnLive && !IsBusyOrAsking(pane) && ShowOpenMenu(pane)) {
+                tmrSlashType.Stop(); tmrSlashRead.Stop(); HideSlash();
+                mactStatus(pane.Text + " has a " + mstrCmdSent + " menu open, shown above. Choose from it or click the note under it to close it, then send again.");
+                return;
+            }
             // A slash command was mirrored into the agent's input line (Story 6851): clear it, so
             // the command is not typed in twice. Any pane it was mirrored to is cleared.
             tmrSlashType.Stop();
