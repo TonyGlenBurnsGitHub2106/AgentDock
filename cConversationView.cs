@@ -169,6 +169,7 @@ namespace AgentDockStandalone {
 
         // A line shown in the middle when there is nothing to show ("Pick a pane ...").
         public void SetMessage(string astrMessage) {
+            DropScreenMenu();
             mastrScreen = null;
             mstrMessage = astrMessage ?? "";
             if (mlstEntries.Count > 0) { mlstEntries = new List<cHistoryEntry>(); mblnPinned = true; Relayout(); }
@@ -183,6 +184,7 @@ namespace AgentDockStandalone {
         private readonly Font mfntScreen = new Font("Consolas", 9F);
 
         public void SetScreen(string astrCaption, string[] aastrLines) {
+            DropScreenMenu();
             List<string> lst = new List<string>(aastrLines ?? new string[0]);
             while (lst.Count > 0 && lst[lst.Count - 1].Trim().Length == 0) lst.RemoveAt(lst.Count - 1);
             while (lst.Count > 0 && lst[0].Trim().Length == 0) lst.RemoveAt(0);
@@ -192,6 +194,75 @@ namespace AgentDockStandalone {
             mstrMessage = astrCaption ?? "";
             mastrScreen = a;
             Invalidate();
+        }
+
+        // A menu a slash command shows, read off the pane's screen and drawn as a card (Story 7111,
+        // asked: "when I say /resume and other slash commands, the options are presented in a non
+        // cosmetic way"). It takes the place of the screen's raw lines. A row clicked raises
+        // MenuRowClicked with its index in the menu's Rows; a key cap clicked raises MenuKeyClicked
+        // with what to type. Redrawn only when what it shows changes.
+        private cScreenMenu mScreenMenu;
+        private readonly List<cScreenMenuCard.Hit> mlstMenuHits = new List<cScreenMenuCard.Hit>();
+        private int mintMenuCard;
+        private int mintMenuHover = -1;
+        private cScreenMenuHint mHintHover;
+
+        public event Action<int>    MenuRowClicked;
+        public event Action<string> MenuKeyClicked;
+
+        public cScreenMenu ScreenMenu { get { return mScreenMenu; } }
+
+        public void SetScreenMenu(cScreenMenu aMenu) {
+            if (aMenu == null) { DropScreenMenu(); Invalidate(); return; }
+            bool blnNew = mScreenMenu == null || mScreenMenu.Command != aMenu.Command || mScreenMenu.Title != aMenu.Title;
+            if (!blnNew && mScreenMenu.Signature == aMenu.Signature) return;
+            if (mlstEntries.Count > 0) mlstEntries = new List<cHistoryEntry>();
+            mlstBubbles.Clear();
+            mastrScreen = null;
+            mstrMessage = "";
+            mScreenMenu = aMenu;
+            mblnPinned  = false;
+            mintMenuHover = -1;
+            mHintHover  = null;
+            if (blnNew) this.AutoScrollPosition = Point.Empty;
+            LayoutMenu();
+            Invalidate();
+        }
+
+        private void DropScreenMenu() {
+            if (mScreenMenu == null) return;
+            mScreenMenu = null;
+            mlstMenuHits.Clear();
+            this.AutoScrollMinSize = Size.Empty;
+        }
+
+        // Measures the card for the current width, and keeps the cursor's row in sight.
+        private void LayoutMenu() {
+            if (mScreenMenu == null || !this.IsHandleCreated) return;
+            int intWidth = Math.Max(160, this.ClientSize.Width - 2 * CNST_MARGIN);
+            Rectangle rcCursor;
+            int intPacked;
+            using (Graphics g = this.CreateGraphics())
+                intPacked = cScreenMenuCard.Layout(g, false, mScreenMenu, new Rectangle(CNST_MARGIN, CNST_MARGIN, intWidth, 0), 0,
+                    this.Font, mTheme, -1, null, mlstMenuHits, 0, out rcCursor);
+            mintMenuCard = cScreenMenuCard.CardHeight(intPacked);
+            this.AutoScrollMinSize = new Size(0, cScreenMenuCard.TotalHeight(intPacked) + 2 * CNST_MARGIN);
+            if (!rcCursor.IsEmpty) {
+                int intTop = -this.AutoScrollPosition.Y, intView = this.ClientSize.Height;
+                if (rcCursor.Top - 30 < intTop) this.AutoScrollPosition = new Point(0, Math.Max(0, rcCursor.Top - 30));
+                else if (rcCursor.Bottom + 30 > intTop + intView) this.AutoScrollPosition = new Point(0, rcCursor.Bottom + 30 - intView);
+            }
+            RememberSpot();
+        }
+
+        private cScreenMenuCard.Hit MenuHitAt(Point aptClient) {
+            Point pt = new Point(aptClient.X - this.AutoScrollPosition.X, aptClient.Y - this.AutoScrollPosition.Y);
+            foreach (cScreenMenuCard.Hit h in mlstMenuHits) {
+                if (!h.Box.Contains(pt)) continue;
+                if (h.Row >= 0 && mScreenMenu != null && h.Row < mScreenMenu.Rows.Count && mScreenMenu.Rows[h.Row].IsHeader) continue;
+                return h;
+            }
+            return null;
         }
 
         // The conversation, oldest first, read from the bottom up (Tony, 2026-11-25: "It should
@@ -207,6 +278,7 @@ namespace AgentDockStandalone {
             mblnPinned = true;
             mlstEntries = lst;
             mastrScreen = null;
+            mScreenMenu = null;
             mstrMessage = lst.Count == 0 ? "No conversation yet." : "";
             Relayout();
         }
@@ -302,6 +374,7 @@ namespace AgentDockStandalone {
         private void Relayout() {
             mlstBubbles.Clear();
             mHover = null;
+            if (mScreenMenu != null) { mintLaidOutWidth = this.ClientSize.Width; LayoutMenu(); Invalidate(); return; }
             int intWidth = Math.Max(120, this.ClientSize.Width);
             mintLaidOutWidth = this.ClientSize.Width;
             // Plain and Notebook rows run the full width. A tail takes room at the speaker's side.
@@ -421,6 +494,13 @@ namespace AgentDockStandalone {
             base.OnPaint(e);
             Graphics g = e.Graphics;
             g.SmoothingMode = SmoothingMode.AntiAlias;
+            if (mScreenMenu != null) {
+                Rectangle rcCursor;
+                cScreenMenuCard.Layout(g, true, mScreenMenu,
+                    new Rectangle(CNST_MARGIN, CNST_MARGIN, Math.Max(160, this.ClientSize.Width - 2 * CNST_MARGIN), 0),
+                    this.AutoScrollPosition.Y, this.Font, mTheme, mintMenuHover, mHintHover, null, mintMenuCard, out rcCursor);
+                return;
+            }
             if (mlstBubbles.Count == 0 && mastrScreen != null) {
                 int intCapWidth = Math.Max(10, this.ClientSize.Width - 24);
                 TextFormatFlags tff = TextFormatFlags.HorizontalCenter | TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix;
@@ -1155,6 +1235,14 @@ namespace AgentDockStandalone {
 
         protected override void OnMouseMove(MouseEventArgs e) {
             base.OnMouseMove(e);
+            if (mScreenMenu != null) {
+                cScreenMenuCard.Hit hm = MenuHitAt(e.Location);
+                int intRow = hm == null ? -1 : hm.Row;
+                cScreenMenuHint hint = hm == null ? null : hm.Hint;
+                this.Cursor = hm != null ? Cursors.Hand : Cursors.Default;
+                if (intRow != mintMenuHover || hint != mHintHover) { mintMenuHover = intRow; mHintHover = hint; Invalidate(); }
+                return;
+            }
             if (mMenu != null && mMenu.Visible) return;     // keep the bubble the menu is for outlined
             this.Cursor = ChoiceAt(e.Location) != null || (mstrAsking != null && mrcAsking.Contains(e.Location)) ? Cursors.Hand : Cursors.Default;
             Bubble b = HitTest(e.Location);
@@ -1165,6 +1253,7 @@ namespace AgentDockStandalone {
 
         protected override void OnMouseLeave(EventArgs e) {
             base.OnMouseLeave(e);
+            if (mintMenuHover >= 0 || mHintHover != null) { mintMenuHover = -1; mHintHover = null; Invalidate(); }
             if (mMenu != null && mMenu.Visible) return;
             if (mHover != null) { mHover = null; Invalidate(); }
         }
@@ -1176,6 +1265,12 @@ namespace AgentDockStandalone {
 
         protected override void OnMouseUp(MouseEventArgs e) {
             base.OnMouseUp(e);
+            if (mScreenMenu != null) {
+                cScreenMenuCard.Hit hm = e.Button == MouseButtons.Left ? MenuHitAt(e.Location) : null;
+                if (hm != null && hm.Row >= 0 && MenuRowClicked != null) MenuRowClicked(hm.Row);
+                else if (hm != null && hm.Hint != null && MenuKeyClicked != null) MenuKeyClicked(hm.Hint.Send);
+                return;
+            }
             if (e.Button == MouseButtons.Left) {
                 ChoiceHit h = ChoiceAt(e.Location);
                 if (h != null && QuestionChoiceClicked != null) QuestionChoiceClicked(h.Item, h.Index);

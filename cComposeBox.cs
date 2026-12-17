@@ -33,7 +33,7 @@ namespace AgentDockStandalone {
         private TableLayoutPanel mpnlFull;
         private readonly ComboBox cboUpMode = new ComboBox();
         private readonly Label    lblTarget = new Label();
-        private readonly ComboBox cboTarget = new ComboBox();
+        private readonly ListBox cboTarget = new ListBox();   // Story 7111: a list always open, not a dropdown
         private readonly Timer   tmrTarget = new Timer();
 
         // Run conversation (Story 6845): the conversation as bubbles above the text box, kept
@@ -223,19 +223,22 @@ namespace AgentDockStandalone {
             pnlLabelRow.Controls.Add(lblTarget);
             pnlLabelRow.Controls.Add(cboUpMode);
 
-            cboTarget.Dock          = DockStyle.Top;
-            cboTarget.DropDownStyle = ComboBoxStyle.DropDownList;
-            cboTarget.DropDownWidth = 360;
+            // Story 7111 (asked: "can we change the send to list ... to be a list instead of a drop
+            // down? Clicking the dropdown is an extra click."): every pane shows at once, one click
+            // picks it, and the list takes the room left under the buttons.
+            cboTarget.Dock           = DockStyle.Fill;
+            cboTarget.IntegralHeight = false;
+            cboTarget.BorderStyle    = BorderStyle.FixedSingle;
             // Any change the box did not make itself is the user's pick (mouse or keyboard).
             cboTarget.SelectedIndexChanged += delegate {
                 if (mblnSyncing) return;
                 TargetItem item = cboTarget.SelectedItem as TargetItem;
                 if (item != null) { mactSetTarget(item.Pane); FollowTarget(); }
             };
-            cboTarget.DropDownClosed += delegate { txtPrompt.Focus(); };
+            cboTarget.MouseUp += delegate { txtPrompt.Focus(); };
             // Each pane is shown in its own tab's color (Story 6828).
             cboTarget.DrawMode   = DrawMode.OwnerDrawFixed;
-            cboTarget.ItemHeight = cboTarget.Font.Height + 4;
+            cboTarget.ItemHeight = cboTarget.Font.Height + 8;
             cboTarget.DrawItem  += new DrawItemEventHandler(Target_DrawItem);
 
             pnlRight.Controls.Add(cboTarget);
@@ -270,6 +273,8 @@ namespace AgentDockStandalone {
             vwLive.ReplyClicked  += new Action<cHistoryEntry>(ReplyToBubble);
             vwLive.QuestionChoiceClicked += new Action<cQuestionItem, int>(PickByClick);   // Story 6886
             vwLive.AskingNoteClicked += new Action(SubmitByClick);
+            vwLive.MenuRowClicked    += new Action<int>(PickMenuRow);      // Story 7111
+            vwLive.MenuKeyClicked    += new Action<string>(PressMenuKey);
             vwLive.Status        += delegate(string astr) { mactStatus(astr); };
             // Ctrl + wheel grows or shrinks the text, like Chrome (Story 7035).
             txtPrompt.CtrlWheel  += delegate(int aintDelta) { ZoomFont(true, aintDelta); };
@@ -317,8 +322,13 @@ namespace AgentDockStandalone {
                 if (++mintTicks % CNST_SAMPLE_EVERY_TICKS == 0) SampleTabColors();
                 if (mintTicks % CNST_STATE_EVERY_TICKS == 0) CheckAgentState();
                 if (mintTicks % CNST_MENU_EVERY_TICKS == 1) { CheckScreenQuestion(); CheckMenu(); }
+                // Story 7111: a command's menu can change by itself (a list still loading).
+                if (mblnCmdScreen && mintTicks % 2 == 0 && !tmrCmdRead.Enabled && !mblnMenuPicking) {
+                    fAgentAbsorbedTerminal paneCmd = mfncTarget();
+                    if (paneCmd != null && !paneCmd.IsDisposed && paneCmd.AbsorbedHwnd == mhwndCmdScreen) ShowCmdScreen(paneCmd);
+                }
             };
-            cboTarget.DropDown += delegate { SampleTabColors(); };
+            cboTarget.MouseEnter += delegate { SampleTabColors(); };
         }
 
         // The height of a row of buttons: 30 pixels at 100% display scaling, more as Windows
@@ -551,6 +561,8 @@ namespace AgentDockStandalone {
             mblnCmdScreen  = true;
             mhwndCmdScreen = apane.AbsorbedHwnd;
             mstrCmdSent    = (astrCommand ?? "").Trim();
+            mblnCmdMenuSeen = false;
+            mintCmdMenuMisses = 0;
             ShowCmdScreen(apane);
             // The agent takes a moment to draw what the command shows.
             ReadCmdScreenSoon(400);
@@ -571,12 +583,128 @@ namespace AgentDockStandalone {
             tmrCmdRead.Start();
         }
 
+        // Story 7111: the menu is drawn as a card (cScreenMenu, cScreenMenuCard), not as the
+        // terminal's lines. Once a menu has shown and then closed (picked, or Esc), the
+        // conversation comes back by itself, with the agent's one-line answer in the status bar
+        // ("Resume cancelled"). Two reads in a row without it, so a redraw does not end it.
+        private bool mblnCmdMenuSeen;
+        private int  mintCmdMenuMisses;
+
         private void ShowCmdScreen(fAgentAbsorbedTerminal apane) {
             string[] astrLines = null;
             try { astrLines = cConsoleInput.ReadScreen(apane.AbsorbedHwnd); } catch (Exception) { }
             if (astrLines == null) { mblnCmdScreen = false; return; }
+            cScreenMenu menu = null;
+            try { menu = cScreenMenu.Parse(astrLines, mstrCmdSent); } catch (Exception) { }
+            // The card was built from Claude Code's screens. No Copilot CLI menu has been seen yet,
+            // so for Copilot it shows only when at least two rows and a cursor read cleanly; any
+            // other screen keeps the terminal's own lines, as before.
+            if (menu != null && !menu.IsResult && !PaneIsClaude(apane) && (menu.Rows.Count < 2 || menu.CursorIndex < 0)) menu = null;
+            if (menu != null && !menu.IsResult) {
+                mblnCmdMenuSeen = true;
+                mintCmdMenuMisses = 0;
+                vwLive.SetScreenMenu(menu);
+                return;
+            }
+            if (mblnCmdMenuSeen) {
+                if (++mintCmdMenuMisses < 2) { ReadCmdScreenSoon(250); return; }
+                string strSaid = menu != null && menu.Result.Count > 0 ? menu.Result[0] : "";
+                EndCmdScreen();
+                if (strSaid.Length > 0) mactStatus(mstrCmdSent + ": " + strSaid);
+                return;
+            }
+            if (menu != null) { vwLive.SetScreenMenu(menu); return; }
             vwLive.SetScreen("You sent " + mstrCmdSent + ". The terminal shows this now. While the box below is empty, "
                 + "the arrows, Enter, Esc, Tab and Space go to it. Typing in the box brings the conversation back.", astrLines);
+        }
+
+        // A row of a command's menu clicked (Story 7111): the arrows that move the agent's cursor to
+        // it, one at a time, then a look at the screen to be sure the cursor is on it (a row the
+        // cursor skips, such as a note in /config, would throw a count off), then Enter when the
+        // menu takes Enter. A menu with no Enter (/skills: Space changes a skill) only moves.
+        private bool   mblnMenuPicking;
+        private string mstrPickLabel, mstrPickDetail;
+        private bool   mblnPickEnter;
+        private int    mintPickTries;
+
+        private fAgentAbsorbedTerminal MenuPane() {
+            fAgentAbsorbedTerminal pane = mfncTarget();
+            if (!mblnCmdScreen || pane == null || pane.IsDisposed || pane.AbsorbedHwnd != mhwndCmdScreen) {
+                mactStatus("That menu is not waiting in the pane now.");
+                return null;
+            }
+            return pane;
+        }
+
+        private void PickMenuRow(int aintRow) {
+            fAgentAbsorbedTerminal pane = MenuPane();
+            cScreenMenu menu = vwLive.ScreenMenu;
+            if (pane == null || menu == null || mblnMenuPicking || aintRow < 0 || aintRow >= menu.Rows.Count) return;
+            int intCursor = menu.CursorIndex;
+            cScreenMenuRow row = menu.Rows[aintRow];
+            mstrPickLabel  = row.Label;
+            mstrPickDetail = row.Detail;
+            mblnPickEnter  = false;
+            foreach (cScreenMenuHint h in menu.Hints) if (h.Send == "\r") mblnPickEnter = true;
+            mintPickTries  = 0;
+            txtPrompt.Focus();
+            if (intCursor < 0) {
+                mactStatus("The pane shows no cursor in that list. Use the arrows and Enter while the box is empty.");
+                return;
+            }
+            mblnMenuPicking = true;
+            MoveMenuCursor(pane.AbsorbedHwnd, menu.PickIndex(aintRow) - menu.PickIndex(intCursor));
+        }
+
+        private void MoveMenuCursor(IntPtr ahwnd, int aintSteps) {
+            List<string> lstKeys = new List<string>();
+            string strKey = cConsoleInput.KeyCode(aintSteps > 0 ? Keys.Down : Keys.Up);
+            for (int n = Math.Abs(aintSteps); n > 0; n--) lstKeys.Add(strKey);
+            int i = 0;
+            Timer t = new Timer();
+            t.Interval = 60;
+            t.Tick += delegate {
+                if (i < lstKeys.Count) { cConsoleInput.PressKeys(ahwnd, lstKeys[i++]); return; }
+                t.Stop(); t.Dispose();
+                Timer tw = new Timer();
+                tw.Interval = 140;     // the agent redraws
+                tw.Tick += delegate { tw.Stop(); tw.Dispose(); CheckMenuPick(ahwnd); };
+                tw.Start();
+            };
+            t.Start();
+        }
+
+        private void CheckMenuPick(IntPtr ahwnd) {
+            cScreenMenu menu = null;
+            try { menu = cScreenMenu.Parse(cConsoleInput.ReadScreen(ahwnd), mstrCmdSent); } catch (Exception) { }
+            int intCursor = menu == null ? -1 : menu.CursorIndex;
+            if (menu == null || menu.IsResult || intCursor < 0) { mblnMenuPicking = false; ReadCmdScreenSoon(150); return; }
+            vwLive.SetScreenMenu(menu);
+            int intWant = -1;
+            for (int i = 0; i < menu.Rows.Count && intWant < 0; i++)
+                if (menu.Rows[i].Label == mstrPickLabel && menu.Rows[i].Detail == mstrPickDetail && !menu.Rows[i].IsMore) intWant = i;
+            if (intWant == intCursor) {
+                mblnMenuPicking = false;
+                if (mblnPickEnter) cConsoleInput.PressKeys(ahwnd, "\r");
+                ReadCmdScreenSoon(mblnPickEnter ? 250 : 150);
+                return;
+            }
+            if (intWant < 0 || ++mintPickTries > 3) {
+                mblnMenuPicking = false;
+                mactStatus("Could not move to that row. Use the arrows and Enter while the box is empty.");
+                return;
+            }
+            MoveMenuCursor(ahwnd, menu.PickIndex(intWant) - menu.PickIndex(intCursor));
+        }
+
+        // A key cap under the menu clicked (Story 7111): Esc, Enter, Space, Ctrl+A ... go to the pane.
+        private void PressMenuKey(string astrSend) {
+            fAgentAbsorbedTerminal pane = MenuPane();
+            if (pane == null || String.IsNullOrEmpty(astrSend) || mblnMenuPicking) return;
+            txtPrompt.Focus();
+            string strProblem = cConsoleInput.PressKeys(pane.AbsorbedHwnd, astrSend);
+            if (strProblem != null) mactStatus("Not sent: " + strProblem);
+            ReadCmdScreenSoon(200);
         }
 
         // Keys for the terminal while a command's screen shows and the box is empty. True when used.
@@ -1007,11 +1135,12 @@ namespace AgentDockStandalone {
                 chkFull.BackColor = aTheme.ButtonBack;
                 chkFull.ForeColor = aTheme.ButtonFore;
             }
-            foreach (ComboBox c in new ComboBox[] { cboUpMode, cboTarget }) {
-                c.FlatStyle = blnSys ? FlatStyle.Standard : FlatStyle.Flat;
+            cboUpMode.FlatStyle = blnSys ? FlatStyle.Standard : FlatStyle.Flat;
+            foreach (ListControl c in new ListControl[] { cboUpMode, cboTarget }) {
                 c.BackColor = blnSys ? SystemColors.Window : aTheme.InputBack;
                 c.ForeColor = blnSys ? SystemColors.WindowText : aTheme.InputFore;
             }
+            cComposeTheme.ThemeScrollBars(cboTarget, aTheme);
             // A strip that stands out from the box, so it reads as a handle.
             btnFold.BackColor = blnSys ? SystemColors.ControlDark : aTheme.Border;
             btnFold.ForeColor = blnSys ? Color.White : aTheme.ButtonFore;
@@ -1499,7 +1628,7 @@ namespace AgentDockStandalone {
                 using (SolidBrush br = new SolidBrush(clrBack)) e.Graphics.FillRectangle(br, e.Bounds);
                 double dblLight = 0.299 * clrBack.R + 0.587 * clrBack.G + 0.114 * clrBack.B;
                 clrText = dblLight > 150 ? Color.Black : Color.White;
-                if (blnSelected && (e.State & DrawItemState.ComboBoxEdit) != DrawItemState.ComboBoxEdit) {
+                if (blnSelected) {
                     Rectangle r = e.Bounds;
                     r.Width -= 1; r.Height -= 1;
                     using (Pen pen = new Pen(clrText, 2)) e.Graphics.DrawRectangle(pen, r);
@@ -1511,11 +1640,11 @@ namespace AgentDockStandalone {
         }
 
         // Keeps the Send to list in step with the panes and the current pane. Left alone while it
-        // is open, so it never changes under the mouse.
+        // is being clicked, so it never changes under the mouse.
         private bool mblnSyncing;
 
         private void ShowTarget() {
-            if (cboTarget.DroppedDown) return;
+            if ((Control.MouseButtons & MouseButtons.Left) != 0 && cboTarget.ClientRectangle.Contains(cboTarget.PointToClient(Control.MousePosition))) return;
             mblnSyncing = true;
             try { SyncTargetList(); } finally { mblnSyncing = false; }
         }

@@ -206,11 +206,19 @@ to the end).
   Works for Claude Code and GitHub Copilot CLI, in the compose box and in every conversation pane.
   In Copilot, after a command and a space the list shows the command's arguments (for `/model `:
   `plan`, `fusion`, `--session` ...), and picking one puts it in the box.
-  Once a command is sent, the conversation above shows the terminal's own screen, under "You sent
-  /skills", since what a command shows (a list, a menu, a settings screen) is never part of the
-  conversation. While the box is empty, the **arrows, Enter, Esc, Tab and Space** go to the
-  terminal, so you pick from that list right there. Start typing in the box, or pick another pane,
-  and the conversation comes back.
+  Once a command is sent, the conversation above shows what the command put on the terminal's
+  screen, under "You sent /resume", since what a command shows (a list, a menu, a settings screen)
+  is never part of the conversation. **A menu is drawn as a card** in the conversation's own theme:
+  its title, its tabs, the search line, one row per choice with its details in a quieter color, the
+  row the agent's cursor is on lit, check marks in green, and the keys it takes as small key caps.
+  **Click a row to pick it** (the dock moves the agent's cursor there and presses Enter; in a menu
+  with no Enter, such as `/skills`, it only moves there). **Click a key cap** (Esc, Ctrl+A ...) to
+  press it. While the box is empty, the **arrows, Enter, Esc, Tab and Space** go to the terminal
+  too. Once the menu closes, the conversation comes back by itself and the agent's one-line answer
+  ("Resume cancelled") shows in the status bar. A command that answers in text (`/output-style`)
+  shows that text in a card. A screen the dock cannot read as a menu is shown as the terminal's
+  own lines, as before. Start typing in the box, or pick another pane, and the conversation comes
+  back.
 - **Shift+Enter** starts a new line. A prompt with several lines reaches the agent as one prompt.
 - **Up** on the first line brings back earlier prompts, newest first. **Down** goes forward again,
   back to what you were writing. With Claude Code in the pane, these are every prompt that pane's
@@ -331,8 +339,9 @@ to the end).
   click **<** to bring them back. Enter still sends while they are hidden. The dock remembers it,
   and each conversation pane remembers its own (its header's Hide Options / Show Options does the
   same).
-- **Send to**, under **Send**, lists the panes and shows which one the prompt goes to. It follows
-  the pane you click in. Pick a different pane in the list to send there instead.
+- **Send to**, under **Send**, lists the panes and shows which one the prompt goes to. It is an
+  open list, not a dropdown: every pane shows at once, and one click on a pane sends there instead.
+  It follows the pane you click in. A long list scrolls.
   Each pane is listed by its terminal's title, so renaming a tab in Windows Terminal renames
   the pane in the list too. Each pane is shown in its tab's color, read from the tab itself
   while the dock is in front (a newly opened pane may take a couple of seconds to get its color).

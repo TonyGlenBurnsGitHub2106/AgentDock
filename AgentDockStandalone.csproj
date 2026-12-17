@@ -92,6 +92,8 @@
     <Compile Include="cQuestionStyle.cs" />
     <Compile Include="cSlashCommands.cs" />
     <Compile Include="cSlashScreen.cs" />
+    <Compile Include="cScreenMenu.cs" />
+    <Compile Include="cScreenMenuCard.cs" />
     <Compile Include="fSlashList.cs">
       <SubType>Form</SubType>
     </Compile>
