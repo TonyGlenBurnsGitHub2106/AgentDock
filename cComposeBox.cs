@@ -2009,7 +2009,7 @@ namespace AgentDockStandalone {
 
         // Only a new set or order of panes rebuilds the list. A title that changed (an agent animates
         // its title while it works, about once a second per pane) is redrawn in its own row: the
-        // rebuild it used to cause, every 400 ms, made the whole list flicker (Tony, 2026-12-18:
+        // rebuild it used to cause, every 400 ms, made the whole list flicker (asked 2026-12-18:
         // "the entire thing flickers, maybe every two seconds").
         private void SyncTargetList() {
             List<Form> lstPanes = mfncPanes();
