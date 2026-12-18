@@ -33,7 +33,7 @@ namespace AgentDockStandalone {
         private TableLayoutPanel mpnlFull;
         private readonly ComboBox cboUpMode = new ComboBox();
         private readonly Label    lblTarget = new Label();
-        private readonly ListBox cboTarget = new ListBox();   // Story 7111: a list always open, not a dropdown
+        private readonly ListBox cboTarget = new cTargetList();   // Story 7111: a list always open, not a dropdown
         private readonly Timer   tmrTarget = new Timer();
 
         // Run conversation (Story 6845): the conversation as bubbles above the text box, kept
@@ -1405,9 +1405,31 @@ namespace AgentDockStandalone {
         // One entry in the Send to list: the pane's number and title.
         private sealed class TargetItem {
             public readonly Form   Pane;
-            public readonly string Caption;
-            public TargetItem(Form afrm, int aintNumber) { Pane = afrm; Caption = aintNumber + ". " + afrm.Text; }
+            public string Caption;     // set again in place when the pane's title changes (SyncTargetList)
+            public TargetItem(Form afrm, int aintNumber) { Pane = afrm; Caption = CaptionFor(afrm, aintNumber); }
+            public static string CaptionFor(Form afrm, int aintNumber) { return aintNumber + ". " + afrm.Text; }
             public override string ToString() { return Caption; }
+        }
+
+        // The Send to list without its white flash. A ListBox paints its whole background before it
+        // draws the rows, so every redraw blinked the colored rows white for a moment. The rows
+        // paint every pixel of their own (Target_DrawItem), so only the empty room under them is
+        // painted here.
+        private sealed class cTargetList : ListBox {
+            private const int WM_ERASEBKGND = 0x0014;
+            protected override void WndProc(ref Message m) {
+                if (m.Msg == WM_ERASEBKGND && this.Items.Count > 0) {
+                    int intBelow = (this.Items.Count - this.TopIndex) * this.ItemHeight;
+                    if (intBelow < this.ClientSize.Height) {
+                        using (Graphics g = Graphics.FromHdc(m.WParam))
+                        using (SolidBrush br = new SolidBrush(this.BackColor))
+                            g.FillRectangle(br, 0, intBelow, this.ClientSize.Width, this.ClientSize.Height - intBelow);
+                    }
+                    m.Result = (IntPtr)1;
+                    return;
+                }
+                base.WndProc(ref m);
+            }
         }
 
         // Popup Answer: the target pane's most recent answer, read from its agent's own record
@@ -1985,12 +2007,23 @@ namespace AgentDockStandalone {
             if (!lblTalking.Visible) lblTalking.Visible = true;
         }
 
+        // Only a new set or order of panes rebuilds the list. A title that changed (an agent animates
+        // its title while it works, about once a second per pane) is redrawn in its own row: the
+        // rebuild it used to cause, every 400 ms, made the whole list flicker (Tony, 2026-12-18:
+        // "the entire thing flickers, maybe every two seconds").
         private void SyncTargetList() {
             List<Form> lstPanes = mfncPanes();
             bool blnSame = cboTarget.Items.Count == lstPanes.Count;
-            for (int i = 0; blnSame && i < lstPanes.Count; i++) {
-                TargetItem it = (TargetItem)cboTarget.Items[i];
-                blnSame = it.Pane == lstPanes[i] && it.Caption == (i + 1) + ". " + lstPanes[i].Text;
+            for (int i = 0; blnSame && i < lstPanes.Count; i++)
+                blnSame = ((TargetItem)cboTarget.Items[i]).Pane == lstPanes[i];
+            if (blnSame) {
+                for (int i = 0; i < lstPanes.Count; i++) {
+                    TargetItem it = (TargetItem)cboTarget.Items[i];
+                    string strCaption = TargetItem.CaptionFor(lstPanes[i], i + 1);
+                    if (it.Caption == strCaption) continue;
+                    it.Caption = strCaption;
+                    if (cboTarget.IsHandleCreated) cboTarget.Invalidate(cboTarget.GetItemRectangle(i));
+                }
             }
             if (!blnSame) {
                 cboTarget.BeginUpdate();
